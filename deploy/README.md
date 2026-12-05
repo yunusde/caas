@@ -6,7 +6,7 @@ This directory contains Docker Compose stacks, proxy/control-plane configuration
 
 ## 1. Lightweight Default Stack (SQLite + HTTP Events + L1 Cache)
 
-Starts `demo-upstream`, `caas-cp`, `caas-proxy`, and `caas-ui` with zero external database or broker dependencies:
+Starts `demo-upstream`, `caas-cp`, `caas-proxy`, `caas-ui`, `prometheus`, and `grafana` with zero external database or broker dependencies:
 
 ```bash
 cd deploy
@@ -29,6 +29,8 @@ docker-compose down -v
 | `caas-cp` | `http://localhost:8085` | Control Plane REST API, SSE sync, `/metrics` |
 | `caas-ui` | `http://localhost:3001` | CaaS Web Dashboard |
 | `demo-upstream` | `http://localhost:3000` | 6-archetype mock API + `/admin/flip-rates` |
+| `prometheus` | `http://localhost:9091` | Scrapes `caas-proxy:9090` and `caas-cp:8085` every 5s |
+| `grafana` | `http://localhost:3002` | Pre-provisioned CaaS Overview dashboard (`admin`/`admin`, anonymous access enabled) |
 
 ---
 
