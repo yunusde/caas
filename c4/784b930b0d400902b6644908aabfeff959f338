@@ -1,0 +1,46 @@
+demo-upstream/Dockerfile
+  h_b1da08519317bf 1-12
+demo-upstream/go.mod
+  h_b1da08519317bf 1-3
+demo-upstream/main.go
+  h_b1da08519317bf 1-441
+demo-upstream/main_test.go
+  h_b1da08519317bf 1-347
+demo-upstream/traffic_gen.sh
+  h_b1da08519317bf 1-189
+deploy/README.md
+  h_b1da08519317bf 1-95
+deploy/caas-cp.full.yaml
+  h_b1da08519317bf 1-38
+deploy/caas-cp.yaml
+  h_b1da08519317bf 1-36
+deploy/caas-proxy.full.yaml
+  h_b1da08519317bf 1-62
+deploy/caas-proxy.yaml
+  h_b1da08519317bf 1-55
+deploy/docker-compose.full.yml
+  h_b1da08519317bf 1-175
+deploy/docker-compose.yml
+  h_b1da08519317bf 1-73
+deploy/observability/grafana/dashboards/caas-overview.json
+  h_b1da08519317bf 1-340
+deploy/observability/grafana/provisioning/dashboards/dashboards.yml
+  h_b1da08519317bf 1-13
+deploy/observability/grafana/provisioning/datasources/prometheus.yml
+  h_b1da08519317bf 1-12
+deploy/observability/prometheus/prometheus.yml
+  h_b1da08519317bf 1-18
+go.work
+  h_b1da08519317bf 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c4784b930b0d400902b6644908aabfeff959f338",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
