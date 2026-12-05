@@ -1,0 +1,54 @@
+caas-cp/Dockerfile
+  h_b1da08519317bf 1-13
+caas-cp/advisor/advisor.go
+  h_b1da08519317bf 1-430
+caas-cp/advisor/advisor_test.go
+  h_b1da08519317bf 1-180
+caas-cp/analyzer/analyzer.go
+  h_b1da08519317bf 1-1008
+caas-cp/analyzer/analyzer_test.go
+  h_b1da08519317bf 1-337
+caas-cp/api/server.go
+  h_b1da08519317bf 1-519
+caas-cp/api/server_test.go
+  h_b1da08519317bf 1-386
+caas-cp/caas-cp.yaml
+  h_b1da08519317bf 1-31
+caas-cp/config/config.go
+  h_b1da08519317bf 1-269
+caas-cp/config/config_test.go
+  h_b1da08519317bf 1-101
+caas-cp/go.mod
+  h_b1da08519317bf 1-36
+caas-cp/go.sum
+  h_b1da08519317bf 1-146
+caas-cp/ingest/kafka.go
+  h_b1da08519317bf 1-98
+caas-cp/ingest/kafka_test.go
+  h_b1da08519317bf 1-40
+caas-cp/lifecycle/lifecycle_test.go
+  h_b1da08519317bf 1-243
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 1-936
+caas-cp/main.go
+  h_b1da08519317bf 1-107
+caas-cp/metrics/metrics.go
+  h_b1da08519317bf 1-68
+caas-cp/store/repository.go
+  h_b1da08519317bf 1-55
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 1-1149
+caas-cp/store/store_test.go
+  h_b1da08519317bf 1-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4796e317474538cbde2c1b6144277d2150449358",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
