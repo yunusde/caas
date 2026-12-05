@@ -1,0 +1,36 @@
+.gitignore
+  h_b1da08519317bf 1-26
+caas-shared/go.mod
+  h_b1da08519317bf 1-3
+caas-shared/keys/keys.go
+  h_b1da08519317bf 1-85
+caas-shared/keys/keys_test.go
+  h_b1da08519317bf 1-44
+caas-shared/normalize/normalizer.go
+  h_b1da08519317bf 1-193
+caas-shared/normalize/normalizer_test.go
+  h_b1da08519317bf 1-61
+caas-shared/rules/matcher.go
+  h_b1da08519317bf 1-241
+caas-shared/rules/matcher_test.go
+  h_b1da08519317bf 1-93
+caas-shared/schemas/api.go
+  h_b1da08519317bf 1-117
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 1-241
+docs/api-contract.md
+  h_b1da08519317bf 1-139
+go.work
+  h_b1da08519317bf 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "883bd6ec1035f2cc30b40e41f0fc92b569d6dce5",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
