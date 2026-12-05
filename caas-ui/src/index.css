@@ -3,8 +3,34 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --surface-950: 248 250 252;
+    --surface-900: 255 255 255;
+    --surface-850: 241 245 249;
+    --surface-800: 226 232 240;
+    --surface-700: 203 213 225;
+    --border-default: 226 232 240;
+    --scrollbar-track: #f1f5f9;
+    --scrollbar-thumb: #cbd5e1;
+    --scrollbar-thumb-hover: #94a3b8;
+    color-scheme: light;
+  }
+
+  .dark {
+    --surface-950: 7 11 20;
+    --surface-900: 11 17 32;
+    --surface-850: 16 24 41;
+    --surface-800: 22 32 51;
+    --surface-700: 30 41 59;
+    --border-default: 30 41 59;
+    --scrollbar-track: #0b1120;
+    --scrollbar-thumb: #1e293b;
+    --scrollbar-thumb-hover: #334155;
+    color-scheme: dark;
+  }
+
   * {
-    border-color: rgb(30 41 59 / 0.85);
+    border-color: rgb(var(--border-default) / 0.85);
   }
 
   body {
@@ -17,26 +43,26 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #0b1120;
+    background: var(--scrollbar-track);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #1e293b;
+    background: var(--scrollbar-thumb);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #334155;
+    background: var(--scrollbar-thumb-hover);
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-800/90 bg-surface-900/90 shadow-lg shadow-black/20;
+    @apply rounded-xl border border-slate-200/90 bg-surface-900 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-lg dark:shadow-black/20;
   }
 
   .card-muted {
-    @apply rounded-lg border border-slate-800/70 bg-surface-850/70;
+    @apply rounded-lg border border-slate-200/80 bg-surface-850/80 dark:border-slate-800/70 dark:bg-surface-850/70;
   }
 
   .btn {
@@ -44,30 +70,30 @@
   }
 
   .btn-primary {
-    @apply btn bg-sky-500 text-slate-950 font-semibold hover:bg-sky-400 active:bg-sky-600 shadow-sm shadow-sky-500/20;
+    @apply btn bg-sky-600 text-white font-semibold hover:bg-sky-500 active:bg-sky-700 shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 dark:active:bg-sky-600 dark:shadow-sky-500/20;
   }
 
   .btn-emerald {
-    @apply btn bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-400 active:bg-emerald-600 shadow-sm shadow-emerald-500/20;
+    @apply btn bg-emerald-600 text-white font-semibold hover:bg-emerald-500 active:bg-emerald-700 shadow-sm shadow-emerald-600/20 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:active:bg-emerald-600 dark:shadow-emerald-500/20;
   }
 
   .btn-secondary {
-    @apply btn border border-slate-700/80 bg-slate-800/80 text-slate-200 hover:bg-slate-700/80 hover:border-slate-600;
+    @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-400 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700/80 dark:hover:border-slate-600;
   }
 
   .btn-amber {
-    @apply btn border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 hover:border-amber-400/60;
+    @apply btn border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 hover:border-amber-400 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25 dark:hover:border-amber-400/60;
   }
 
   .btn-danger {
-    @apply btn border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 hover:border-rose-400/60;
+    @apply btn border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25 dark:hover:border-rose-400/60;
   }
 
   .btn-ghost {
-    @apply btn text-slate-400 hover:bg-slate-800/70 hover:text-slate-100;
+    @apply btn text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100;
   }
 
   .input-field {
-    @apply rounded-lg border border-slate-700/80 bg-surface-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40;
+    @apply rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-100 dark:placeholder-slate-500;
   }
 }

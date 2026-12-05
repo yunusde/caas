@@ -135,15 +135,15 @@ export function RuleEditorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-700/90 bg-surface-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm dark:bg-black/70">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-surface-900 shadow-2xl dark:border-slate-700/90">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               {mode === 'create' ? 'Create Manual Cache Rule' : 'Edit Rule TTL & Guardrails'}
             </h2>
             {mode === 'edit' && initialRule && (
-              <p className="mt-0.5 font-mono text-xs text-slate-400">
+              <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
                 {initialRule.method} {initialRule.route_template || initialRule.path_pattern} · {initialRule.service_id}
               </p>
             )}
@@ -151,7 +151,7 @@ export function RuleEditorModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <X className="h-4 w-4" />
           </button>
@@ -162,7 +162,7 @@ export function RuleEditorModal({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-300">Service ID *</label>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Service ID *</label>
                   <input
                     list="caas-services-datalist"
                     value={serviceId}
@@ -178,7 +178,7 @@ export function RuleEditorModal({
                   </datalist>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-300">HTTP Method *</label>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">HTTP Method *</label>
                   <select value={method} onChange={(e) => setMethod(e.target.value)} className="input-field w-full font-mono">
                     <option value="GET">GET</option>
                     <option value="HEAD">HEAD</option>
@@ -189,8 +189,8 @@ export function RuleEditorModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                    Path Pattern * <span className="text-slate-500">(exact, *, or ~regex)</span>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    Path Pattern * <span className="text-slate-400 dark:text-slate-500">(exact, *, or ~regex)</span>
                   </label>
                   <input
                     value={pathPattern}
@@ -201,8 +201,8 @@ export function RuleEditorModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                    Route Template <span className="text-slate-500">(optional)</span>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    Route Template <span className="text-slate-400 dark:text-slate-500">(optional)</span>
                   </label>
                   <input
                     value={routeTemplate}
@@ -214,7 +214,7 @@ export function RuleEditorModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-300">Initial Rollout Phase</label>
+                <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Initial Rollout Phase</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['shadow', 'live', 'paused'] as RulePhase[]).map((p) => (
                     <button
@@ -224,11 +224,11 @@ export function RuleEditorModal({
                       className={`rounded-lg border px-3 py-1.5 text-xs font-medium uppercase tracking-wide transition ${
                         phase === p
                           ? p === 'live'
-                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500/60 dark:bg-emerald-500/15 dark:text-emerald-300'
                             : p === 'shadow'
-                              ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-300'
-                              : 'border-slate-500 bg-slate-700/60 text-slate-100'
-                          : 'border-slate-800 bg-surface-950 text-slate-400 hover:border-slate-700'
+                              ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-500/60 dark:bg-indigo-500/15 dark:text-indigo-300'
+                              : 'border-slate-400 bg-slate-200 text-slate-900 dark:border-slate-500 dark:bg-slate-700/60 dark:text-slate-100'
+                          : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                       }`}
                     >
                       {p}
@@ -241,7 +241,7 @@ export function RuleEditorModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">TTL (seconds) *</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">TTL (seconds) *</label>
               <input
                 type="number"
                 min={1}
@@ -258,7 +258,7 @@ export function RuleEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">Stale-if-Error (seconds)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Stale-if-Error (seconds)</label>
               <input
                 type="number"
                 min={0}
@@ -270,11 +270,11 @@ export function RuleEditorModal({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-surface-950/70 p-3">
+          <div className="rounded-xl border border-slate-200 bg-surface-850/80 p-3 dark:border-slate-800 dark:bg-surface-950/70">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-200">Proactive Background Refresh (SWR)</p>
-                <p className="text-[11px] text-slate-400">Refresh cache asynchronously before TTL expires</p>
+                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">Proactive Background Refresh (SWR)</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Refresh cache asynchronously before TTL expires</p>
               </div>
               <button
                 type="button"
@@ -282,7 +282,7 @@ export function RuleEditorModal({
                 aria-checked={enableSWR}
                 onClick={() => setEnableSWR((v) => !v)}
                 className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                  enableSWR ? 'bg-sky-500' : 'bg-slate-700'
+                  enableSWR ? 'bg-sky-600 dark:bg-sky-500' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <span
@@ -294,7 +294,7 @@ export function RuleEditorModal({
             </div>
             {enableSWR && (
               <div className="mt-3 flex items-center gap-3">
-                <label className="text-[11px] text-slate-400">Refresh Interval (s):</label>
+                <label className="text-[11px] text-slate-600 dark:text-slate-400">Refresh Interval (s):</label>
                 <input
                   type="number"
                   min={1}
@@ -310,7 +310,7 @@ export function RuleEditorModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">Canary Sample Rate (%)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Canary Sample Rate (%)</label>
               <input
                 type="number"
                 step="0.5"
@@ -322,7 +322,7 @@ export function RuleEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">Max Drift Threshold (%)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Max Drift Threshold (%)</label>
               <input
                 type="number"
                 step="0.5"
@@ -336,8 +336,8 @@ export function RuleEditorModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-300">
-              Vary Cache Key Headers <span className="text-slate-500">(comma-separated, optional)</span>
+            <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+              Vary Cache Key Headers <span className="text-slate-400 dark:text-slate-500">(comma-separated, optional)</span>
             </label>
             <input
               value={cacheKeyHeadersRaw}
@@ -347,7 +347,7 @@ export function RuleEditorModal({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-800 pt-3">
+          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <button type="button" onClick={onClose} className="btn-secondary">
               Cancel
             </button>

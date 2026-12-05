@@ -5,12 +5,14 @@ import {
   Compass,
   FlaskConical,
   LayoutDashboard,
+  Moon,
   Pause,
   Play,
   Radio,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Sun,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import type {
   Suggestion,
 } from './api/types';
 import { ErrorBanner } from './components/States';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { usePolling } from './hooks/usePolling';
 import { EndpointsPage } from './pages/EndpointsPage';
@@ -44,6 +47,7 @@ interface DashboardSnapshot {
 }
 
 function DashboardShell() {
+  const { isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [trendHistory, setTrendHistory] = useState<OverviewTrendPoint[]>([]);
@@ -124,22 +128,22 @@ function DashboardShell() {
   const isConnected = error === null && (data !== null || loading);
 
   return (
-    <div className="flex min-h-screen bg-surface-950 text-slate-100">
+    <div className="flex min-h-screen bg-surface-950 text-slate-900 dark:text-slate-100">
       {/* Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-800/90 bg-surface-900/95 lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-surface-900 dark:border-slate-800/90 dark:bg-surface-900/95 lg:flex">
         {/* Brand */}
-        <div className="flex items-center gap-3 border-b border-slate-800/80 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-cyan-600 text-slate-950 shadow-lg shadow-sky-500/20">
+        <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800/80">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-md shadow-sky-500/20 dark:from-sky-400 dark:to-cyan-600 dark:text-slate-950">
             <Box className="h-5 w-5 stroke-[2.25]" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="text-sm font-bold tracking-tight text-slate-100">CaaS</span>
-              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">CaaS</span>
+              <span className="rounded bg-sky-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
                 v1
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">Adaptive Cache Control Plane</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Adaptive Cache Control Plane</p>
           </div>
         </div>
 
@@ -149,10 +153,10 @@ function DashboardShell() {
             const Icon = item.icon;
             const active = activeTab === item.id;
             const badgeClass = {
-              sky: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
-              indigo: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
-              emerald: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-              slate: 'bg-slate-800 text-slate-300 border-slate-700',
+              sky: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30',
+              indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30',
+              emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
+              slate: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
             }[item.badgeTone ?? 'slate'];
 
             return (
@@ -162,12 +166,16 @@ function DashboardShell() {
                 onClick={() => setActiveTab(item.id)}
                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-medium transition ${
                   active
-                    ? 'bg-sky-500/15 text-sky-200 ring-1 ring-sky-500/35'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'
+                    ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/35'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
-                  <Icon className={`h-4 w-4 ${active ? 'text-sky-400' : 'text-slate-500'}`} />
+                  <Icon
+                    className={`h-4 w-4 ${
+                      active ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  />
                   {item.label}
                 </span>
                 {item.badge !== undefined && item.badge > 0 && (
@@ -184,18 +192,18 @@ function DashboardShell() {
 
         {/* Breaker Alert Indicator */}
         {breakerCount > 0 && (
-          <div className="mx-3 mb-3 rounded-xl border border-rose-500/35 bg-rose-950/30 p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-rose-300">
+          <div className="mx-3 mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-500/35 dark:bg-rose-950/30">
+            <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
               <ShieldAlert className="h-4 w-4 shrink-0" />
               <span>{breakerCount} Circuit-Breaker Alert{breakerCount > 1 ? 's' : ''}</span>
             </div>
-            <p className="mt-1 text-[11px] text-rose-200/80">
+            <p className="mt-1 text-[11px] text-rose-700/80 dark:text-rose-200/80">
               Live rule drift triggered auto-demotion.
             </p>
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
-              className="mt-2 text-[11px] font-semibold text-rose-300 underline-offset-2 hover:underline"
+              className="mt-2 text-[11px] font-semibold text-rose-700 underline-offset-2 hover:underline dark:text-rose-300"
             >
               Inspect alerts →
             </button>
@@ -203,17 +211,17 @@ function DashboardShell() {
         )}
 
         {/* Sidebar Footer */}
-        <div className="border-t border-slate-800/80 px-4 py-3 text-[11px] text-slate-400">
+        <div className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Activity className="h-3.5 w-3.5 text-sky-400" />
+              <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               Ruleset Version
             </span>
-            <span className="font-mono font-semibold text-slate-200">v{rulesetVersion}</span>
+            <span className="font-mono font-semibold text-slate-900 dark:text-slate-200">v{rulesetVersion}</span>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
             <span>Connected Proxies</span>
-            <span className="font-mono font-semibold text-emerald-300">
+            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300">
               {overview?.connected_proxies ?? 0}
             </span>
           </div>
@@ -223,14 +231,14 @@ function DashboardShell() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-surface-900/90 px-4 py-3 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-surface-900/95 px-4 py-3 backdrop-blur dark:border-slate-800/90 dark:bg-surface-900/90 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Mobile Brand + Nav */}
             <div className="flex items-center gap-3 lg:hidden">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500 text-slate-950">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950">
                 <Box className="h-4 w-4" />
               </div>
-              <span className="text-sm font-bold text-slate-100">CaaS</span>
+              <span className="text-sm font-bold text-slate-900 dark:text-slate-100">CaaS</span>
             </div>
 
             {/* Connection & Status */}
@@ -238,15 +246,15 @@ function DashboardShell() {
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                   isConnected
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/10 dark:text-emerald-300'
+                    : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
                 }`}
               >
                 {isConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
                 {isConnected ? 'Control Plane Online' : 'Disconnected'}
               </span>
 
-              <span className="hidden rounded-full border border-slate-800 bg-surface-950 px-2.5 py-1 font-mono text-[11px] text-slate-400 sm:inline-flex">
+              <span className="hidden rounded-full border border-slate-200 bg-surface-850 px-2.5 py-1 font-mono text-[11px] text-slate-600 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 sm:inline-flex">
                 Ruleset v{rulesetVersion}
               </span>
 
@@ -257,15 +265,35 @@ function DashboardShell() {
               )}
             </div>
 
-            {/* Polling & Refresh Controls */}
+            {/* Theme, Polling & Refresh Controls */}
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="btn-secondary !py-1.5 text-[11px]"
+                title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                {isDark ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="hidden sm:inline">Light</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-3.5 w-3.5 text-indigo-600" />
+                    <span className="hidden sm:inline">Dark</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() => setPollingEnabled((v) => !v)}
                 className={`btn !py-1.5 text-[11px] ${
                   pollingEnabled
-                    ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                    : 'border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
+                    : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25'
                 }`}
                 title={pollingEnabled ? 'Pause 3s live polling' : 'Resume 3s live polling'}
               >
@@ -289,7 +317,7 @@ function DashboardShell() {
                 className="btn-secondary !py-1.5 text-[11px]"
                 title="Refresh now"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-sky-400' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-sky-600 dark:text-sky-400' : ''}`} />
                 Refresh
               </button>
             </div>
@@ -306,8 +334,8 @@ function DashboardShell() {
                   onClick={() => setActiveTab(item.id)}
                   className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-500/40'
-                      : 'bg-surface-950 text-slate-400'
+                      ? 'bg-sky-100 text-sky-900 ring-1 ring-sky-300 dark:bg-sky-500/20 dark:text-sky-200 dark:ring-sky-500/40'
+                      : 'bg-surface-850 text-slate-600 dark:bg-surface-950 dark:text-slate-400'
                   }`}
                 >
                   {item.label}
@@ -374,8 +402,10 @@ function DashboardShell() {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <DashboardShell />
-    </ToastProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <DashboardShell />
+      </ToastProvider>
+    </ThemeProvider>
   );
 }

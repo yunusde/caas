@@ -160,7 +160,7 @@ export function ShadowPage({
 
             const barColor =
               totalSamples === 0
-                ? 'bg-slate-600'
+                ? 'bg-slate-300 dark:bg-slate-600'
                 : accuracyPct >= 95
                   ? 'bg-emerald-500'
                   : accuracyPct >= 85
@@ -169,24 +169,24 @@ export function ShadowPage({
 
             const accuracyText =
               totalSamples === 0
-                ? 'text-slate-400'
+                ? 'text-slate-500 dark:text-slate-400'
                 : accuracyPct >= 95
-                  ? 'text-emerald-300'
+                  ? 'text-emerald-600 dark:text-emerald-300'
                   : accuracyPct >= 85
-                    ? 'text-amber-300'
-                    : 'text-rose-300';
+                    ? 'text-amber-600 dark:text-amber-300'
+                    : 'text-rose-600 dark:text-rose-300';
 
             return (
               <div
                 key={rule.rule_id}
                 className={`card overflow-hidden ${
-                  isDemoted ? 'border-amber-500/45' : ''
+                  isDemoted ? 'border-amber-300 dark:border-amber-500/45' : ''
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-surface-850/60 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <MethodBadge method={rule.method} />
-                    <span className="truncate font-mono text-sm font-semibold text-slate-100">
+                    <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {rule.route_template || rule.path_pattern}
                     </span>
                     <ServiceBadge serviceId={rule.service_id} />
@@ -233,7 +233,7 @@ export function ShadowPage({
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => setConfirmDeleteId(rule.rule_id)}
-                        className="btn-ghost text-slate-400 hover:text-rose-300"
+                        className="btn-ghost text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
                         title="Delete rule"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -258,11 +258,11 @@ export function ShadowPage({
 
                 <div className="space-y-4 p-5">
                   {isDemoted && (
-                    <div className="flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <div className="flex items-center gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>
                         Demoted to Shadow — reason:{' '}
-                        <span className="font-mono font-semibold text-amber-300">{rule.status_reason}</span>.
+                        <span className="font-mono font-semibold text-amber-800 dark:text-amber-300">{rule.status_reason}</span>.
                         Verify upstream stability or shorten TTL before re-promoting.
                       </span>
                     </div>
@@ -272,18 +272,18 @@ export function ShadowPage({
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-4">
-                        <span className="flex items-center gap-1.5 text-emerald-300">
+                        <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span className="font-mono font-semibold">{formatNumber(stats.shadow_match)}</span>{' '}
-                          <span className="text-slate-400">matches</span>
+                          <span className="text-slate-500 dark:text-slate-400">matches</span>
                         </span>
-                        <span className="flex items-center gap-1.5 text-rose-300">
+                        <span className="flex items-center gap-1.5 text-rose-600 dark:text-rose-300">
                           <XCircle className="h-3.5 w-3.5" />
                           <span className="font-mono font-semibold">{formatNumber(stats.shadow_mismatch)}</span>{' '}
-                          <span className="text-slate-400">mismatches</span>
+                          <span className="text-slate-500 dark:text-slate-400">mismatches</span>
                         </span>
-                        <span className="text-[11px] text-slate-400">
-                          Total samples: <span className="font-mono text-slate-200">{formatNumber(totalSamples)}</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Total samples: <span className="font-mono text-slate-900 dark:text-slate-200">{formatNumber(totalSamples)}</span>
                         </span>
                       </div>
                       <span className={`font-mono text-sm font-bold ${accuracyText}`}>
@@ -291,7 +291,7 @@ export function ShadowPage({
                       </span>
                     </div>
 
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800/90">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                         style={{ width: `${Math.max(totalSamples > 0 ? 2 : 0, Math.min(100, accuracyPct))}%` }}
@@ -300,21 +300,21 @@ export function ShadowPage({
                   </div>
 
                   {/* Policy Metadata */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
+                      <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
                         TTL {formatDuration(rule.ttl_seconds)}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
-                        <RefreshCw className="h-3 w-3 text-sky-400" />
+                      <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
+                        <RefreshCw className="h-3 w-3 text-sky-600 dark:text-sky-400" />
                         {rule.enable_background_refresh
                           ? `SWR ${formatDuration(rule.refresh_interval_seconds)}`
                           : 'SWR Off'}
                       </span>
-                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
+                      <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
                         Canary {formatRatePct(rule.canary_sample_rate)} · Max Drift {formatRatePct(rule.max_drift_rate)}
                       </span>
-                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-400">
+                      <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-500 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400">
                         Pattern: {rule.path_pattern}
                       </span>
                     </div>
@@ -352,16 +352,16 @@ function SummaryCard({
   tone?: 'emerald' | 'amber' | 'rose' | 'sky' | 'slate';
 }) {
   const color = {
-    emerald: 'text-emerald-300',
-    amber: 'text-amber-300',
-    rose: 'text-rose-300',
-    sky: 'text-sky-300',
-    slate: 'text-slate-100',
+    emerald: 'text-emerald-600 dark:text-emerald-300',
+    amber: 'text-amber-600 dark:text-amber-300',
+    rose: 'text-rose-600 dark:text-rose-300',
+    sky: 'text-sky-600 dark:text-sky-300',
+    slate: 'text-slate-900 dark:text-slate-100',
   }[tone];
 
   return (
     <div className="card-muted px-4 py-3">
-      <p className="text-[11px] font-medium text-slate-400">{label}</p>
+      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</p>
       <p className={`mt-1 font-mono text-lg font-bold ${color}`}>{value}</p>
       {sub && <p className="mt-0.5 text-[10px] text-slate-500">{sub}</p>}
     </div>

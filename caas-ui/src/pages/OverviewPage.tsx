@@ -30,6 +30,7 @@ import {
 import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
 import { ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useTheme } from '../context/ThemeContext';
 import { formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
 
 export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints';
@@ -61,7 +62,28 @@ export function OverviewPage({
   loading,
   onNavigate,
 }: OverviewPageProps) {
+  const { isDark } = useTheme();
   const [chartMode, setChartMode] = useState<'trend' | 'rules'>('trend');
+
+  const gridColor = isDark ? '#1e293b' : '#e2e8f0';
+  const axisStroke = isDark ? '#334155' : '#cbd5e1';
+  const tickColor = isDark ? '#94a3b8' : '#64748b';
+  const tooltipStyle = isDark
+    ? {
+        backgroundColor: '#0b1120',
+        borderColor: '#334155',
+        borderRadius: '0.5rem',
+        fontSize: '11px',
+        color: '#f1f5f9',
+      }
+    : {
+        backgroundColor: '#ffffff',
+        borderColor: '#cbd5e1',
+        borderRadius: '0.5rem',
+        fontSize: '11px',
+        color: '#0f172a',
+        boxShadow: '0 10px 15px -3px rgb(15 23 42 / 0.1)',
+      };
 
   const mergedBreakerEvents = useMemo(() => {
     const map = new Map<string, CircuitBreakerEvent>();
@@ -213,23 +235,23 @@ export function OverviewPage({
         <div className="card p-5 xl:col-span-2">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {chartMode === 'trend' ? 'Live Cache Hits vs Misses' : 'Per-Rule Cache Distribution'}
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {chartMode === 'trend'
                   ? 'Rolling telemetry captured across live polling intervals'
                   : 'L1 Hits, L2 Hits, Misses, and Stale-on-Error responses per rule'}
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-slate-800 bg-surface-950 p-0.5 text-[11px]">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-surface-850 p-0.5 text-[11px] dark:border-slate-800 dark:bg-surface-950">
               <button
                 type="button"
                 onClick={() => setChartMode('trend')}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   chartMode === 'trend'
-                    ? 'bg-slate-800 text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-sky-700 shadow-sm dark:bg-slate-800 dark:text-sky-300 dark:shadow-none'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 Live Trend
@@ -239,8 +261,8 @@ export function OverviewPage({
                 onClick={() => setChartMode('rules')}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   chartMode === 'rules'
-                    ? 'bg-slate-800 text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-sky-700 shadow-sm dark:bg-slate-800 dark:text-sky-300 dark:shadow-none'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 By Rule
@@ -252,7 +274,7 @@ export function OverviewPage({
             {chartMode === 'trend' ? (
               trendHistory.length < 2 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
-                  <Activity className="h-5 w-5 text-slate-600" />
+                  <Activity className="h-5 w-5 text-slate-400 dark:text-slate-600" />
                   <p>Collecting live telemetry samples (updates every 3s)…</p>
                 </div>
               ) : (
@@ -268,17 +290,10 @@ export function OverviewPage({
                         <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                    <XAxis dataKey="time" tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
-                    <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0b1120',
-                        borderColor: '#334155',
-                        borderRadius: '0.5rem',
-                        fontSize: '11px',
-                      }}
-                    />
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                    <XAxis dataKey="time" tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} />
+                    <YAxis tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} />
+                    <Tooltip contentStyle={tooltipStyle} />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <Area
                       type="monotone"
@@ -301,23 +316,16 @@ export function OverviewPage({
               )
             ) : ruleHitsData.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
-                <Cpu className="h-5 w-5 text-slate-600" />
+                <Cpu className="h-5 w-5 text-slate-400 dark:text-slate-600" />
                 <p>No active rules yet. Move a suggestion into Shadow or Live to view breakdown.</p>
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={ruleHitsData} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
-                  <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0b1120',
-                      borderColor: '#334155',
-                      borderRadius: '0.5rem',
-                      fontSize: '11px',
-                    }}
-                  />
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} />
+                  <YAxis tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar dataKey="hitL1" name="L1 Hits" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
                   <Bar dataKey="hitL2" name="L2 Hits" stackId="a" fill="#06b6d4" />
@@ -332,13 +340,13 @@ export function OverviewPage({
         {/* Rule Lifecycle Breakdown */}
         <div className="card p-5">
           <div className="mb-3">
-            <h2 className="text-sm font-semibold text-slate-100">Lifecycle Breakdown</h2>
-            <p className="text-[11px] text-slate-400">Rules & endpoints across discovery phases</p>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Lifecycle Breakdown</h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Rules & endpoints across discovery phases</p>
           </div>
 
           {phaseBreakdown.length === 0 ? (
             <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
-              <Sparkles className="h-5 w-5 text-slate-600" />
+              <Sparkles className="h-5 w-5 text-slate-400 dark:text-slate-600" />
               <p>Send traffic through caas-proxy to discover endpoints and generate suggestions.</p>
             </div>
           ) : (
@@ -360,28 +368,21 @@ export function OverviewPage({
                         <Cell key={entry.name} fill={entry.color} stroke="transparent" />
                       ))}
                     </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0b1120',
-                        borderColor: '#334155',
-                        borderRadius: '0.5rem',
-                        fontSize: '11px',
-                      }}
-                    />
+                    <Tooltip contentStyle={tooltipStyle} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                 {phaseBreakdown.map((item) => (
                   <div key={item.name} className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 truncate text-slate-300">
+                    <span className="flex items-center gap-1.5 truncate text-slate-600 dark:text-slate-300">
                       <span
                         className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: item.color }}
                       />
                       <span className="truncate">{item.name}</span>
                     </span>
-                    <span className="font-mono font-semibold text-slate-100">{item.value}</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -392,26 +393,26 @@ export function OverviewPage({
 
       {/* Circuit Breaker Alerts Feed */}
       <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-surface-850/60 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/90 dark:bg-surface-850/60">
           <div className="flex items-center gap-2.5">
             <div
               className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
                 mergedBreakerEvents.length > 0
-                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
-                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                  ? 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-400'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400'
               }`}
             >
               <AlertOctagon className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">Circuit-Breaker Alerts</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Circuit-Breaker Alerts</h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Automatic Live → Shadow demotions triggered by canary response drift or error anomalies
               </p>
             </div>
           </div>
           {mergedBreakerEvents.length > 0 && (
-            <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300">
               {mergedBreakerEvents.length} {mergedBreakerEvents.length === 1 ? 'event' : 'events'}
             </span>
           )}
@@ -419,36 +420,40 @@ export function OverviewPage({
 
         {mergedBreakerEvents.length === 0 ? (
           <div className="px-5 py-8 text-center">
-            <p className="text-xs font-medium text-emerald-300">All Live rules operating within canary drift guardrails</p>
+            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              All Live rules operating within canary drift guardrails
+            </p>
             <p className="mt-1 text-[11px] text-slate-500">
               If an upstream endpoint changes behavior unexpectedly, CaaS automatically demotes the rule back to Shadow and surfaces an alert here.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/80">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
             {mergedBreakerEvents.slice(0, 10).map((ev) => (
               <div
                 key={ev.id}
-                className="flex flex-wrap items-center justify-between gap-4 bg-rose-950/10 px-5 py-3.5 transition hover:bg-rose-950/20"
+                className="flex flex-wrap items-center justify-between gap-4 bg-rose-50/50 px-5 py-3.5 transition hover:bg-rose-50 dark:bg-rose-950/10 dark:hover:bg-rose-950/20"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <ServiceBadge serviceId={ev.service_id} />
-                    <span className="font-mono text-xs font-semibold text-slate-100">{ev.route_template}</span>
-                    <span className="inline-flex items-center gap-1 rounded border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-300">
+                    <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {ev.route_template}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                       {ev.from_phase}
                       <ArrowRight className="h-2.5 w-2.5" />
                       {ev.to_phase}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-300">
-                    Reason: <span className="font-mono text-amber-300">{ev.reason}</span> · Observed drift{' '}
-                    <span className="font-mono font-semibold text-rose-300">{formatRatePct(ev.drift_rate)}</span> across{' '}
-                    <span className="font-mono text-slate-200">{ev.sample_count}</span> canary samples
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    Reason: <span className="font-mono text-amber-700 dark:text-amber-300">{ev.reason}</span> · Observed drift{' '}
+                    <span className="font-mono font-semibold text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</span> across{' '}
+                    <span className="font-mono text-slate-900 dark:text-slate-200">{ev.sample_count}</span> canary samples
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-[11px] text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
                   <button
                     type="button"
                     onClick={() => onNavigate('shadow')}
@@ -493,29 +498,29 @@ function KpiCard({
   onClick?: () => void;
 }) {
   const accentMap = {
-    emerald: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400',
-    indigo: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-400',
-    sky: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
-    cyan: 'border-cyan-500/25 bg-cyan-500/10 text-cyan-400',
+    emerald: 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400',
+    indigo: 'border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-400',
+    sky: 'border-sky-200 bg-sky-50 text-sky-600 dark:border-sky-500/25 dark:bg-sky-500/10 dark:text-sky-400',
+    cyan: 'border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-500/25 dark:bg-cyan-500/10 dark:text-cyan-400',
   };
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="card group flex flex-col justify-between p-4 text-left transition hover:border-slate-700 hover:bg-surface-850/90"
+      className="card group flex flex-col justify-between p-4 text-left transition hover:border-slate-300 hover:bg-surface-850/60 dark:hover:border-slate-700 dark:hover:bg-surface-850/90"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-400">{label}</span>
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>
         <div className={`flex h-8 w-8 items-center justify-center rounded-lg border ${accentMap[accent]}`}>
           <Icon className="h-4 w-4" />
         </div>
       </div>
       <div className="mt-3 flex items-baseline gap-1.5">
-        <span className="font-mono text-2xl font-bold tracking-tight text-slate-100">{value}</span>
-        {unit && <span className="text-xs font-medium text-slate-400">{unit}</span>}
+        <span className="font-mono text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{value}</span>
+        {unit && <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{unit}</span>}
       </div>
-      <p className="mt-1.5 text-[11px] text-slate-400">{subtext}</p>
+      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">{subtext}</p>
     </button>
   );
 }
@@ -534,24 +539,24 @@ function PipelinePill({
   onClick: () => void;
 }) {
   const dot = {
-    emerald: 'text-emerald-400',
-    indigo: 'text-indigo-400',
-    sky: 'text-sky-400',
-    rose: 'text-rose-400',
-    slate: 'text-slate-400',
+    emerald: 'text-emerald-600 dark:text-emerald-400',
+    indigo: 'text-indigo-600 dark:text-indigo-400',
+    sky: 'text-sky-600 dark:text-sky-400',
+    rose: 'text-rose-600 dark:text-rose-400',
+    slate: 'text-slate-500 dark:text-slate-400',
   }[color];
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="card-muted flex items-center justify-between px-4 py-3 text-left transition hover:border-slate-700 hover:bg-surface-800/70"
+      className="card-muted flex items-center justify-between px-4 py-3 text-left transition hover:border-slate-300 hover:bg-surface-800/60 dark:hover:border-slate-700 dark:hover:bg-surface-800/70"
     >
       <div className="flex items-center gap-2.5">
         <Icon className={`h-4 w-4 ${dot}`} />
-        <span className="text-xs font-medium text-slate-300">{label}</span>
+        <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</span>
       </div>
-      <span className="font-mono text-sm font-bold text-slate-100">{count}</span>
+      <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{count}</span>
     </button>
   );
 }

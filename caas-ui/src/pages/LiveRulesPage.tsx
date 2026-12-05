@@ -171,12 +171,12 @@ export function LiveRulesPage({
               onClick={() => setPhaseFilter(tab.id)}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 phaseFilter === tab.id
-                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-500/40'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
               }`}
             >
               {tab.label}
-              <span className="ml-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <span className="ml-1.5 rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-300">
                 {tab.count}
               </span>
             </button>
@@ -184,7 +184,7 @@ export function LiveRulesPage({
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -222,18 +222,18 @@ export function LiveRulesPage({
                   : 'bg-emerald-500';
             const driftTextColor =
               stats.canary_drift >= maxDrift
-                ? 'text-rose-300'
+                ? 'text-rose-600 dark:text-rose-300'
                 : driftRatioToThreshold >= 0.6
-                  ? 'text-amber-300'
-                  : 'text-emerald-300';
+                  ? 'text-amber-600 dark:text-amber-300'
+                  : 'text-emerald-600 dark:text-emerald-300';
 
             return (
               <div key={rule.rule_id} className="card overflow-hidden">
                 {/* Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-surface-850/60 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <MethodBadge method={rule.method} />
-                    <span className="truncate font-mono text-sm font-semibold text-slate-100">
+                    <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {rule.route_template || rule.path_pattern}
                     </span>
                     <ServiceBadge serviceId={rule.service_id} />
@@ -255,7 +255,7 @@ export function LiveRulesPage({
                       {busy === 'purge' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Eraser className="h-3.5 w-3.5 text-cyan-400" />
+                        <Eraser className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                       )}
                       Purge Cache
                     </button>
@@ -319,7 +319,7 @@ export function LiveRulesPage({
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => setConfirmDeleteId(rule.rule_id)}
-                        className="btn-ghost text-slate-400 hover:text-rose-300"
+                        className="btn-ghost text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
                         title="Delete rule"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -333,8 +333,8 @@ export function LiveRulesPage({
                   {/* Hit Rate & Latency */}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-7">
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">Hit Rate</p>
-                      <p className="mt-1 font-mono text-base font-bold text-emerald-300">
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Hit Rate</p>
+                      <p className="mt-1 font-mono text-base font-bold text-emerald-600 dark:text-emerald-300">
                         {formatRatePct(stats.hit_rate)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-slate-500">
@@ -343,34 +343,34 @@ export function LiveRulesPage({
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">L1 / L2 / Miss</p>
-                      <p className="mt-1 font-mono text-xs font-semibold text-slate-100">
-                        <span className="text-emerald-300">{formatNumber(stats.hit_l1)}</span>
-                        <span className="text-slate-600"> / </span>
-                        <span className="text-cyan-300">{formatNumber(stats.hit_l2)}</span>
-                        <span className="text-slate-600"> / </span>
-                        <span className="text-amber-300">{formatNumber(stats.miss)}</span>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">L1 / L2 / Miss</p>
+                      <p className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-emerald-600 dark:text-emerald-300">{formatNumber(stats.hit_l1)}</span>
+                        <span className="text-slate-400 dark:text-slate-600"> / </span>
+                        <span className="text-cyan-600 dark:text-cyan-300">{formatNumber(stats.hit_l2)}</span>
+                        <span className="text-slate-400 dark:text-slate-600"> / </span>
+                        <span className="text-amber-600 dark:text-amber-300">{formatNumber(stats.miss)}</span>
                       </p>
                       <p className="mt-0.5 text-[10px] text-slate-500">Stale: {formatNumber(stats.stale)}</p>
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">Avg Latency</p>
-                      <p className="mt-1 font-mono text-base font-bold text-sky-300">
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Avg Latency</p>
+                      <p className="mt-1 font-mono text-base font-bold text-sky-600 dark:text-sky-300">
                         {formatLatency(stats.avg_latency_ms)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-slate-500">Served response time</p>
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">TTL & SWR</p>
-                      <p className="mt-1 font-mono text-sm font-bold text-slate-100">
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">TTL & SWR</p>
+                      <p className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                         {formatDuration(rule.ttl_seconds)}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
+                      <p className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
                         <RefreshCw
                           className={`h-2.5 w-2.5 ${
-                            rule.enable_background_refresh ? 'text-sky-400' : 'text-slate-600'
+                            rule.enable_background_refresh ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 dark:text-slate-600'
                           }`}
                         />
                         {rule.enable_background_refresh
@@ -383,8 +383,8 @@ export function LiveRulesPage({
                   {/* Canary Drift Guardrail */}
                   <div className="card-muted flex flex-col justify-between p-3.5 lg:col-span-5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         Live Canary Drift Guardrail
                       </span>
                       <span className={`font-mono text-xs font-bold ${driftTextColor}`}>
@@ -393,7 +393,7 @@ export function LiveRulesPage({
                       </span>
                     </div>
 
-                    <div className="my-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="my-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${driftBarColor}`}
                         style={{
@@ -402,13 +402,13 @@ export function LiveRulesPage({
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
                       <span>
                         {canaryTotal > 0 ? (
                           <>
-                            <span className="font-mono text-emerald-300">{stats.canary_match}</span> match ·{' '}
-                            <span className="font-mono text-rose-300">{stats.canary_mismatch}</span> drift ·{' '}
-                            <span className="font-mono text-amber-300">{stats.canary_error}</span> err
+                            <span className="font-mono text-emerald-600 dark:text-emerald-300">{stats.canary_match}</span> match ·{' '}
+                            <span className="font-mono text-rose-600 dark:text-rose-300">{stats.canary_mismatch}</span> drift ·{' '}
+                            <span className="font-mono text-amber-600 dark:text-amber-300">{stats.canary_error}</span> err
                           </>
                         ) : (
                           'Awaiting canary samples…'
@@ -422,14 +422,14 @@ export function LiveRulesPage({
                 </div>
 
                 {/* Footer Metadata */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/60 bg-surface-950/40 px-5 py-2 text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-surface-850/40 px-5 py-2 text-[11px] text-slate-500 dark:border-slate-800/60 dark:bg-surface-950/40">
                   <div className="flex flex-wrap items-center gap-3 font-mono">
                     <span>Pattern: {rule.path_pattern}</span>
                     {rule.cache_key_headers && rule.cache_key_headers.length > 0 && (
                       <span>Vary: {rule.cache_key_headers.join(', ')}</span>
                     )}
                     {rule.status_reason && (
-                      <span className="text-amber-400">Note: {rule.status_reason}</span>
+                      <span className="text-amber-700 dark:text-amber-400">Note: {rule.status_reason}</span>
                     )}
                   </div>
                   <span className="flex items-center gap-1">

@@ -3,8 +3,8 @@ import { AlertTriangle, Inbox, Loader2, RefreshCw } from 'lucide-react';
 
 export function LoadingPanel({ label = 'Loading Control Plane telemetry…' }: { label?: string }) {
   return (
-    <div className="card flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-      <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+    <div className="card flex flex-col items-center justify-center gap-3 py-16 text-slate-500 dark:text-slate-400">
+      <Loader2 className="h-6 w-6 animate-spin text-sky-500 dark:text-sky-400" />
       <p className="text-xs font-medium">{label}</p>
     </div>
   );
@@ -23,11 +23,11 @@ export function EmptyState({
 }) {
   return (
     <div className="card flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-slate-800 bg-surface-850 text-slate-400">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-surface-850 text-slate-500 dark:border-slate-800 dark:text-slate-400">
         <Icon className="h-5 w-5" />
       </div>
-      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
-      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-400">{description}</p>
+      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-200">{title}</h3>
+      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-400">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -41,9 +41,9 @@ export function ErrorBanner({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-rose-200">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-200">
       <div className="flex items-center gap-2.5">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
         <span className="text-xs font-medium">{message}</span>
       </div>
       {onRetry && (
@@ -68,8 +68,8 @@ export function SectionHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight text-slate-100">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>}
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

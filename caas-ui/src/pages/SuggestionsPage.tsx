@@ -200,12 +200,12 @@ export function SuggestionsPage({
               onClick={() => setStatusFilter(st)}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition ${
                 statusFilter === st
-                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-500/40'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
               }`}
             >
               {st}{' '}
-              <span className="ml-1 rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <span className="ml-1 rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-300">
                 {counts[st]}
               </span>
             </button>
@@ -214,7 +214,7 @@ export function SuggestionsPage({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -262,13 +262,13 @@ export function SuggestionsPage({
             const busy = busyMap[s.id];
 
             return (
-              <div key={s.id} className="card overflow-hidden transition hover:border-slate-700/90">
+              <div key={s.id} className="card overflow-hidden transition hover:border-slate-300 dark:hover:border-slate-700/90">
                 {/* Top Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-surface-850/60 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-500">#{idx + 1}</span>
+                    <span className="font-mono text-xs font-bold text-slate-400 dark:text-slate-500">#{idx + 1}</span>
                     <MethodBadge method={s.method} />
-                    <span className="truncate font-mono text-sm font-semibold text-slate-100">
+                    <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {s.route_template}
                     </span>
                     <ServiceBadge serviceId={s.service_id} />
@@ -276,7 +276,7 @@ export function SuggestionsPage({
                     <SuggestionStatusBadge status={s.status} />
                   </div>
                   <div className="flex items-center gap-2.5">
-                    <span className="text-[11px] text-slate-400">Confidence</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Confidence</span>
                     <ConfidenceBadge score={s.confidence_score} />
                   </div>
                 </div>
@@ -285,9 +285,9 @@ export function SuggestionsPage({
                 <div className="space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <p className="text-xs leading-relaxed text-slate-200">{s.rationale}</p>
+                      <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">{s.rationale}</p>
                       {s.auth_safety_note && (
-                        <p className="text-[11px] text-cyan-300/90">{s.auth_safety_note}</p>
+                        <p className="text-[11px] text-cyan-700 dark:text-cyan-300/90">{s.auth_safety_note}</p>
                       )}
                       <p className="font-mono text-[10px] text-slate-500">
                         Pattern: {s.path_pattern} · Updated {formatRelativeTime(s.updated_at)}
@@ -344,24 +344,24 @@ export function SuggestionsPage({
 
                   {/* Optional LLM Advisor Panel */}
                   {s.advice && (
-                    <div className="rounded-xl border border-violet-500/30 bg-violet-950/20 p-3.5">
+                    <div className="rounded-xl border border-violet-200 bg-violet-50 p-3.5 dark:border-violet-500/30 dark:bg-violet-950/20">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-violet-300">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
                           <Bot className="h-4 w-4" />
                           AI Advisor Assessment
-                          <span className="rounded bg-violet-500/20 px-1.5 py-0.5 font-mono text-[10px] font-normal text-violet-200">
+                          <span className="rounded bg-violet-200/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
                             {s.advice.provider}
                           </span>
                         </div>
                         {s.advice.recommended_action && (
-                          <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                          <span className="rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800 dark:border-violet-400/35 dark:bg-violet-500/15 dark:text-violet-200">
                             {s.advice.recommended_action}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">{s.advice.rationale}</p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-200">{s.advice.rationale}</p>
                       {s.advice.risk_notes && s.advice.risk_notes.length > 0 && (
-                        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-amber-200/90">
+                        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-amber-800 dark:text-amber-200/90">
                           {s.advice.risk_notes.map((note, nIdx) => (
                             <li key={nIdx}>{note}</li>
                           ))}
@@ -371,12 +371,12 @@ export function SuggestionsPage({
                   )}
 
                   {/* Inline Action Controls */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/80 pt-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-3.5 dark:border-slate-800/80">
                     {s.status === 'pending' ? (
                       <>
                         <div className="flex flex-wrap items-center gap-4">
-                          <label className="flex items-center gap-2 text-xs text-slate-300">
-                            <span className="text-[11px] font-medium text-slate-400">TTL (s)</span>
+                          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">TTL (s)</span>
                             <input
                               type="number"
                               min={1}
@@ -387,19 +387,19 @@ export function SuggestionsPage({
                             />
                           </label>
 
-                          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                             <input
                               type="checkbox"
                               checked={draft.enableSWR}
                               onChange={(e) => updateDraft(s, { enableSWR: e.target.checked })}
-                              className="h-3.5 w-3.5 rounded border-slate-600 bg-surface-950 text-sky-500 focus:ring-sky-500/40"
+                              className="h-3.5 w-3.5 rounded border-slate-300 bg-white text-sky-600 focus:ring-sky-500/40 dark:border-slate-600 dark:bg-surface-950 dark:text-sky-500"
                             />
                             <span className="text-[11px] font-medium">Background Refresh (SWR)</span>
                           </label>
 
                           {draft.enableSWR && (
-                            <label className="flex items-center gap-1.5 text-xs text-slate-300">
-                              <span className="text-[11px] text-slate-400">every</span>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">every</span>
                               <input
                                 type="number"
                                 min={1}
@@ -425,7 +425,7 @@ export function SuggestionsPage({
                             {busy === 'advise' ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <Bot className="h-3.5 w-3.5 text-violet-400" />
+                              <Bot className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                             )}
                             {s.advice ? 'Refresh AI Advice' : 'Ask AI Advisor'}
                           </button>
@@ -434,7 +434,7 @@ export function SuggestionsPage({
                             type="button"
                             disabled={Boolean(busy)}
                             onClick={() => handleDismiss(s)}
-                            className="btn-ghost text-slate-400 hover:text-rose-300"
+                            className="btn-ghost text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
                           >
                             {busy === 'dismiss' ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -461,7 +461,7 @@ export function SuggestionsPage({
                       </>
                     ) : (
                       <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
                           {s.status === 'shadow' && 'Currently validating accuracy in Shadow mode.'}
                           {s.status === 'live' && 'Serving live cached traffic.'}
                           {s.status === 'dismissed' && 'Dismissed by operator.'}
@@ -476,7 +476,7 @@ export function SuggestionsPage({
                             {busy === 'advise' ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <Bot className="h-3.5 w-3.5 text-violet-400" />
+                              <Bot className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                             )}
                             Ask AI Advisor
                           </button>
@@ -517,17 +517,17 @@ function ImpactStat({
   tone: 'emerald' | 'cyan' | 'sky' | 'indigo' | 'slate';
 }) {
   const toneText = {
-    emerald: 'text-emerald-300',
-    cyan: 'text-cyan-300',
-    sky: 'text-sky-300',
-    indigo: 'text-indigo-300',
-    slate: 'text-slate-100',
+    emerald: 'text-emerald-600 dark:text-emerald-300',
+    cyan: 'text-cyan-600 dark:text-cyan-300',
+    sky: 'text-sky-600 dark:text-sky-300',
+    indigo: 'text-indigo-600 dark:text-indigo-300',
+    slate: 'text-slate-900 dark:text-slate-100',
   }[tone];
 
   return (
     <div className="card-muted p-3">
-      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
-        <Icon className="h-3 w-3 text-slate-500" />
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <Icon className="h-3 w-3 text-slate-400 dark:text-slate-500" />
         <span className="truncate">{label}</span>
       </div>
       <p className={`mt-1.5 font-mono text-sm font-semibold ${toneText}`}>{value}</p>
