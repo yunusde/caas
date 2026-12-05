@@ -1,0 +1,74 @@
+caas-ui/.dockerignore
+  h_b1da08519317bf 1-4
+caas-ui/Dockerfile
+  h_b1da08519317bf 1-17
+caas-ui/index.html
+  h_b1da08519317bf 1-13
+caas-ui/nginx.conf
+  h_b1da08519317bf 1-41
+caas-ui/package-lock.json
+  h_b1da08519317bf 1-3179
+caas-ui/package.json
+  h_b1da08519317bf 1-28
+caas-ui/postcss.config.js
+  h_b1da08519317bf 1-6
+caas-ui/src/App.tsx
+  h_b1da08519317bf 1-381
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 1-221
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 1-246
+caas-ui/src/components/Badges.tsx
+  h_b1da08519317bf 1-194
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 1-450
+caas-ui/src/components/RollbackModal.tsx
+  h_b1da08519317bf 1-121
+caas-ui/src/components/RuleEditorModal.tsx
+  h_b1da08519317bf 1-363
+caas-ui/src/components/States.tsx
+  h_b1da08519317bf 1-77
+caas-ui/src/context/ToastContext.tsx
+  h_b1da08519317bf 1-88
+caas-ui/src/hooks/usePolling.ts
+  h_b1da08519317bf 1-63
+caas-ui/src/index.css
+  h_b1da08519317bf 1-73
+caas-ui/src/main.tsx
+  h_b1da08519317bf 1-10
+caas-ui/src/pages/EndpointsPage.tsx
+  h_b1da08519317bf 1-266
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 1-476
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 1-557
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 1-369
+caas-ui/src/pages/SuggestionsPage.tsx
+  h_b1da08519317bf 1-537
+caas-ui/src/utils/format.ts
+  h_b1da08519317bf 1-70
+caas-ui/src/vite-env.d.ts
+  h_b1da08519317bf 1-9
+caas-ui/tailwind.config.js
+  h_b1da08519317bf 1-22
+caas-ui/tsconfig.app.json
+  h_b1da08519317bf 1-21
+caas-ui/tsconfig.json
+  h_b1da08519317bf 1-7
+caas-ui/tsconfig.node.json
+  h_b1da08519317bf 1-19
+caas-ui/vite.config.ts
+  h_b1da08519317bf 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6c316551c0b18aad724ce3f29863632c3fe50359",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
