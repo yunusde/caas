@@ -1,0 +1,22 @@
+.dockerignore
+  h_b1da08519317bf 1-6
+caas-cp/Dockerfile
+  h_b1da08519317bf 9-10
+caas-proxy/Dockerfile
+  h_b1da08519317bf 9
+caas-ui/Dockerfile
+  h_b1da08519317bf 2,6
+demo-upstream/Dockerfile
+  h_b1da08519317bf 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "54041952d21dde35306d9345167728b3c0fb7096",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
