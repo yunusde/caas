@@ -1,0 +1,246 @@
+export type RulePhase = 'shadow' | 'live' | 'paused';
+
+export type AuthSafety =
+  | 'public'
+  | 'shared_behind_auth'
+  | 'personalized_private'
+  | 'unverified_auth'
+  | 'explicit_no_cache';
+
+export type SuggestionStatus = 'pending' | 'shadow' | 'live' | 'dismissed';
+
+export interface ErrorResponse {
+  error: string;
+}
+
+export interface HealthResponse {
+  status: string;
+}
+
+export interface ServiceRoute {
+  service_id: string;
+  upstream: string;
+  host?: string;
+  path_prefix?: string;
+  strip_prefix?: boolean;
+}
+
+export interface CreateServiceRequest {
+  service_id: string;
+  upstream: string;
+  host?: string;
+  path_prefix?: string;
+  strip_prefix?: boolean;
+}
+
+export interface CacheRule {
+  rule_id: string;
+  version: number;
+  service_id: string;
+  method: string;
+  path_pattern: string;
+  route_template: string;
+  cache_key_headers?: string[];
+  ttl_seconds: number;
+  enable_background_refresh: boolean;
+  refresh_interval_seconds: number;
+  stale_if_error_seconds: number;
+  canary_sample_rate: number;
+  max_drift_rate: number;
+  phase: RulePhase;
+  purge_epoch: number;
+  status_reason?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RuleRuntimeStats {
+  rule_id: string;
+  shadow_match: number;
+  shadow_mismatch: number;
+  shadow_accuracy: number;
+  canary_match: number;
+  canary_mismatch: number;
+  canary_error: number;
+  canary_drift: number;
+  hit_l1: number;
+  hit_l2: number;
+  miss: number;
+  stale: number;
+  hit_rate: number;
+  avg_latency_ms: number;
+  updated_at: string;
+}
+
+export interface RuleWithStats {
+  rule: CacheRule;
+  stats: RuleRuntimeStats;
+}
+
+export interface Advice {
+  rationale: string;
+  risk_notes?: string[];
+  recommended_action?: string;
+  provider: string;
+  generated_at: string;
+}
+
+export interface EndpointProfile {
+  id: string;
+  service_id: string;
+  method: string;
+  route_template: string;
+  total_requests: number;
+  distinct_keys: number;
+  distinct_auth_identities: number;
+  auth_safety: AuthSafety;
+  auth_safety_note?: string;
+  hash_changes_observed: number;
+  stability_p10_seconds: number;
+  stability_p50_seconds: number;
+  stability_p90_seconds: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  requests_per_minute: number;
+  cacheable_status_ratio: number;
+  error_rate: number;
+  avg_response_bytes: number;
+  first_seen: string;
+  last_seen: string;
+  sample_paths?: string[];
+  block_reason?: string;
+}
+
+export interface Suggestion {
+  id: string;
+  endpoint_id: string;
+  service_id: string;
+  method: string;
+  route_template: string;
+  path_pattern: string;
+  suggested_ttl_seconds: number;
+  enable_background_refresh: boolean;
+  refresh_interval_seconds: number;
+  simulated_hit_rate: number;
+  simulated_staleness_rate: number;
+  estimated_load_reduction_pct: number;
+  estimated_latency_saved_ms: number;
+  confidence_score: number;
+  auth_safety: AuthSafety;
+  auth_safety_note?: string;
+  rationale: string;
+  status: SuggestionStatus;
+  rule_id?: string;
+  advice?: Advice | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CircuitBreakerEvent {
+  id: string;
+  rule_id: string;
+  service_id: string;
+  route_template: string;
+  from_phase: string;
+  to_phase: string;
+  reason: string;
+  drift_rate: number;
+  sample_count: number;
+  timestamp: string;
+}
+
+export interface OverviewStats {
+  connected_proxies: number;
+  services_count: number;
+  discovered_endpoints: number;
+  pending_suggestions: number;
+  shadow_rules_count: number;
+  live_rules_count: number;
+  overall_hit_rate: number;
+  total_cache_hits: number;
+  total_cache_misses: number;
+  avg_shadow_accuracy: number;
+  estimated_saved_req_per_min: number;
+  recent_breaker_events: CircuitBreakerEvent[];
+}
+
+export interface StabilitySample {
+  concrete_key: string;
+  stable_seconds: number;
+  hit_count: number;
+  hash_changed: boolean;
+  observed_at: string;
+}
+
+export interface EndpointDetailResponse {
+  endpoint: EndpointProfile;
+  suggestion?: Suggestion | null;
+  rule?: RuleWithStats | null;
+  stability_samples?: StabilitySample[];
+}
+
+export interface ShadowSuggestionRequest {
+  ttl_seconds?: number;
+  enable_background_refresh?: boolean;
+  refresh_interval_seconds?: number;
+  stale_if_error_seconds?: number;
+  canary_sample_rate?: number;
+  max_drift_rate?: number;
+}
+
+export interface CreateRuleRequest {
+  service_id: string;
+  method: string;
+  path_pattern: string;
+  route_template?: string;
+  cache_key_headers?: string[];
+  ttl_seconds: number;
+  enable_background_refresh: boolean;
+  refresh_interval_seconds?: number;
+  stale_if_error_seconds?: number;
+  canary_sample_rate?: number;
+  max_drift_rate?: number;
+  phase?: RulePhase;
+}
+
+export interface UpdateRuleRequest {
+  ttl_seconds?: number;
+  enable_background_refresh?: boolean;
+  refresh_interval_seconds?: number;
+  stale_if_error_seconds?: number;
+  canary_sample_rate?: number;
+  max_drift_rate?: number;
+  cache_key_headers?: string[];
+}
+
+export interface RollbackRuleRequest {
+  target_phase?: 'shadow' | 'paused';
+  reason?: string;
+}
+
+export interface PurgeRuleResponse {
+  rule_id: string;
+  purge_epoch: number;
+  ruleset_version: number;
+}
+
+export interface ListServicesResponse {
+  services: ServiceRoute[];
+}
+
+export interface ListEndpointsResponse {
+  endpoints: EndpointProfile[];
+}
+
+export interface ListSuggestionsResponse {
+  suggestions: Suggestion[];
+}
+
+export interface ListRulesResponse {
+  ruleset_version: number;
+  rules: RuleWithStats[];
+}
+
+export interface ListBreakerEventsResponse {
+  events: CircuitBreakerEvent[];
+}

@@ -1,0 +1,557 @@
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertOctagon,
+  ArrowRight,
+  Cpu,
+  FlaskConical,
+  Gauge,
+  Radio,
+  Server,
+  ShieldAlert,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
+import { ServiceBadge } from '../components/Badges';
+import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+
+export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints';
+
+export interface OverviewTrendPoint {
+  time: string;
+  hitRatePct: number;
+  hits: number;
+  misses: number;
+  savedReqMin: number;
+}
+
+interface OverviewPageProps {
+  overview: OverviewStats | null;
+  rules: RuleWithStats[];
+  endpoints: EndpointProfile[];
+  breakerEvents: CircuitBreakerEvent[];
+  trendHistory: OverviewTrendPoint[];
+  loading: boolean;
+  onNavigate: (tab: NavTab) => void;
+}
+
+export function OverviewPage({
+  overview,
+  rules,
+  endpoints,
+  breakerEvents,
+  trendHistory,
+  loading,
+  onNavigate,
+}: OverviewPageProps) {
+  const [chartMode, setChartMode] = useState<'trend' | 'rules'>('trend');
+
+  const mergedBreakerEvents = useMemo(() => {
+    const map = new Map<string, CircuitBreakerEvent>();
+    for (const ev of breakerEvents) map.set(ev.id, ev);
+    for (const ev of overview?.recent_breaker_events ?? []) map.set(ev.id, ev);
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    );
+  }, [breakerEvents, overview]);
+
+  const ruleHitsData = useMemo(() => {
+    return rules
+      .map((r) => ({
+        name:
+          (r.rule.route_template || r.rule.path_pattern).length > 24
+            ? `${(r.rule.route_template || r.rule.path_pattern).slice(0, 24)}…`
+            : r.rule.route_template || r.rule.path_pattern,
+        fullRoute: `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`,
+        hitL1: r.stats.hit_l1,
+        hitL2: r.stats.hit_l2,
+        miss: r.stats.miss,
+        stale: r.stats.stale,
+      }))
+      .sort((a, b) => b.hitL1 + b.hitL2 + b.miss - (a.hitL1 + a.hitL2 + a.miss))
+      .slice(0, 8);
+  }, [rules]);
+
+  const phaseBreakdown = useMemo(() => {
+    const live = overview?.live_rules_count ?? rules.filter((r) => r.rule.phase === 'live').length;
+    const shadow = overview?.shadow_rules_count ?? rules.filter((r) => r.rule.phase === 'shadow').length;
+    const paused = rules.filter((r) => r.rule.phase === 'paused').length;
+    const pending = overview?.pending_suggestions ?? 0;
+    const blocked = endpoints.filter(
+      (e) =>
+        Boolean(e.block_reason) ||
+        e.auth_safety === 'personalized_private' ||
+        e.auth_safety === 'explicit_no_cache',
+    ).length;
+
+    return [
+      { name: 'Live Rules', value: live, color: '#10b981' },
+      { name: 'Shadow Rules', value: shadow, color: '#6366f1' },
+      { name: 'Pending Suggestions', value: pending, color: '#0ea5e9' },
+      { name: 'Paused Rules', value: paused, color: '#64748b' },
+      { name: 'Blocked Endpoints', value: blocked, color: '#f43f5e' },
+    ].filter((d) => d.value > 0);
+  }, [overview, rules, endpoints]);
+
+  if (loading && !overview) {
+    return <LoadingPanel label="Loading Control Plane overview…" />;
+  }
+
+  const stats = overview ?? {
+    connected_proxies: 0,
+    services_count: 0,
+    discovered_endpoints: 0,
+    pending_suggestions: 0,
+    shadow_rules_count: 0,
+    live_rules_count: 0,
+    overall_hit_rate: 0,
+    total_cache_hits: 0,
+    total_cache_misses: 0,
+    avg_shadow_accuracy: 0,
+    estimated_saved_req_per_min: 0,
+    recent_breaker_events: [],
+  };
+
+  const totalRequests = stats.total_cache_hits + stats.total_cache_misses;
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Control Plane Overview"
+        subtitle="Real-time proxy cache performance, shadow validation telemetry, and live canary circuit-breaker guardrails."
+      />
+
+      {/* Primary KPI Grid */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Overall Cache Hit Rate"
+          value={formatRatePct(stats.overall_hit_rate)}
+          subtext={`${formatNumber(stats.total_cache_hits)} hits · ${formatNumber(stats.total_cache_misses)} misses`}
+          icon={Zap}
+          accent="emerald"
+          onClick={() => onNavigate('live')}
+        />
+        <KpiCard
+          label="Avg Shadow Accuracy"
+          value={formatRatePct(stats.avg_shadow_accuracy)}
+          subtext={`${stats.shadow_rules_count} active shadow ${stats.shadow_rules_count === 1 ? 'rule' : 'rules'}`}
+          icon={FlaskConical}
+          accent="indigo"
+          onClick={() => onNavigate('shadow')}
+        />
+        <KpiCard
+          label="Est. Saved Upstream"
+          value={`${stats.estimated_saved_req_per_min.toFixed(1)}`}
+          unit="req/min"
+          subtext={totalRequests > 0 ? `${formatNumber(totalRequests)} evaluated requests` : 'Awaiting live cache hits'}
+          icon={Gauge}
+          accent="sky"
+          onClick={() => onNavigate('live')}
+        />
+        <KpiCard
+          label="Connected Proxies"
+          value={String(stats.connected_proxies)}
+          subtext={`${stats.services_count} services · ${stats.discovered_endpoints} endpoints`}
+          icon={Server}
+          accent="cyan"
+          onClick={() => onNavigate('endpoints')}
+        />
+      </div>
+
+      {/* Pipeline Status Bar */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <PipelinePill
+          label="Live Rules"
+          count={stats.live_rules_count}
+          color="emerald"
+          icon={Radio}
+          onClick={() => onNavigate('live')}
+        />
+        <PipelinePill
+          label="Shadow Validation"
+          count={stats.shadow_rules_count}
+          color="indigo"
+          icon={FlaskConical}
+          onClick={() => onNavigate('shadow')}
+        />
+        <PipelinePill
+          label="Pending Suggestions"
+          count={stats.pending_suggestions}
+          color="sky"
+          icon={Sparkles}
+          onClick={() => onNavigate('suggestions')}
+        />
+        <PipelinePill
+          label="Breaker Demotions"
+          count={mergedBreakerEvents.length}
+          color={mergedBreakerEvents.length > 0 ? 'rose' : 'slate'}
+          icon={ShieldAlert}
+          onClick={() => onNavigate('shadow')}
+        />
+      </div>
+
+      {/* Charts Row */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        {/* Hit vs Miss Chart */}
+        <div className="card p-5 xl:col-span-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">
+                {chartMode === 'trend' ? 'Live Cache Hits vs Misses' : 'Per-Rule Cache Distribution'}
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                {chartMode === 'trend'
+                  ? 'Rolling telemetry captured across live polling intervals'
+                  : 'L1 Hits, L2 Hits, Misses, and Stale-on-Error responses per rule'}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-800 bg-surface-950 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setChartMode('trend')}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  chartMode === 'trend'
+                    ? 'bg-slate-800 text-sky-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Live Trend
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('rules')}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  chartMode === 'rules'
+                    ? 'bg-slate-800 text-sky-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                By Rule
+              </button>
+            </div>
+          </div>
+
+          <div className="h-64 w-full">
+            {chartMode === 'trend' ? (
+              trendHistory.length < 2 ? (
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
+                  <Activity className="h-5 w-5 text-slate-600" />
+                  <p>Collecting live telemetry samples (updates every 3s)…</p>
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={trendHistory} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="hitsGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="missGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                    <XAxis dataKey="time" tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
+                    <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0b1120',
+                        borderColor: '#334155',
+                        borderRadius: '0.5rem',
+                        fontSize: '11px',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Area
+                      type="monotone"
+                      dataKey="hits"
+                      name="Cache Hits"
+                      stroke="#10b981"
+                      strokeWidth={2}
+                      fill="url(#hitsGrad)"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="misses"
+                      name="Cache Misses"
+                      stroke="#f59e0b"
+                      strokeWidth={2}
+                      fill="url(#missGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )
+            ) : ruleHitsData.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
+                <Cpu className="h-5 w-5 text-slate-600" />
+                <p>No active rules yet. Move a suggestion into Shadow or Live to view breakdown.</p>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={ruleHitsData} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
+                  <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} stroke="#334155" />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0b1120',
+                      borderColor: '#334155',
+                      borderRadius: '0.5rem',
+                      fontSize: '11px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="hitL1" name="L1 Hits" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="hitL2" name="L2 Hits" stackId="a" fill="#06b6d4" />
+                  <Bar dataKey="miss" name="Misses" stackId="a" fill="#f59e0b" />
+                  <Bar dataKey="stale" name="Stale-if-Error" stackId="a" fill="#a855f7" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Rule Lifecycle Breakdown */}
+        <div className="card p-5">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold text-slate-100">Lifecycle Breakdown</h2>
+            <p className="text-[11px] text-slate-400">Rules & endpoints across discovery phases</p>
+          </div>
+
+          {phaseBreakdown.length === 0 ? (
+            <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
+              <Sparkles className="h-5 w-5 text-slate-600" />
+              <p>Send traffic through caas-proxy to discover endpoints and generate suggestions.</p>
+            </div>
+          ) : (
+            <div className="flex h-64 flex-col justify-between">
+              <div className="h-44 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={phaseBreakdown}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={44}
+                      outerRadius={68}
+                      paddingAngle={3}
+                    >
+                      {phaseBreakdown.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} stroke="transparent" />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0b1120',
+                        borderColor: '#334155',
+                        borderRadius: '0.5rem',
+                        fontSize: '11px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                {phaseBreakdown.map((item) => (
+                  <div key={item.name} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 truncate text-slate-300">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="truncate">{item.name}</span>
+                    </span>
+                    <span className="font-mono font-semibold text-slate-100">{item.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Circuit Breaker Alerts Feed */}
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-surface-850/60 px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
+                mergedBreakerEvents.length > 0
+                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+              }`}
+            >
+              <AlertOctagon className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">Circuit-Breaker Alerts</h2>
+              <p className="text-[11px] text-slate-400">
+                Automatic Live → Shadow demotions triggered by canary response drift or error anomalies
+              </p>
+            </div>
+          </div>
+          {mergedBreakerEvents.length > 0 && (
+            <span className="rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
+              {mergedBreakerEvents.length} {mergedBreakerEvents.length === 1 ? 'event' : 'events'}
+            </span>
+          )}
+        </div>
+
+        {mergedBreakerEvents.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <p className="text-xs font-medium text-emerald-300">All Live rules operating within canary drift guardrails</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              If an upstream endpoint changes behavior unexpectedly, CaaS automatically demotes the rule back to Shadow and surfaces an alert here.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-800/80">
+            {mergedBreakerEvents.slice(0, 10).map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-4 bg-rose-950/10 px-5 py-3.5 transition hover:bg-rose-950/20"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ServiceBadge serviceId={ev.service_id} />
+                    <span className="font-mono text-xs font-semibold text-slate-100">{ev.route_template}</span>
+                    <span className="inline-flex items-center gap-1 rounded border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-300">
+                      {ev.from_phase}
+                      <ArrowRight className="h-2.5 w-2.5" />
+                      {ev.to_phase}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Reason: <span className="font-mono text-amber-300">{ev.reason}</span> · Observed drift{' '}
+                    <span className="font-mono font-semibold text-rose-300">{formatRatePct(ev.drift_rate)}</span> across{' '}
+                    <span className="font-mono text-slate-200">{ev.sample_count}</span> canary samples
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('shadow')}
+                    className="btn-secondary !py-1 text-[11px]"
+                  >
+                    Inspect in Shadow
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Quick Empty Onboarding hint */}
+      {stats.discovered_endpoints === 0 && (
+        <EmptyState
+          title="No Traffic Observed Yet"
+          description="Route API traffic through caas-proxy to start discovering endpoints, measuring hash stability windows, and generating cache suggestions automatically."
+          icon={Activity}
+        />
+      )}
+    </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  unit,
+  subtext,
+  icon: Icon,
+  accent,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  subtext: string;
+  icon: typeof Zap;
+  accent: 'emerald' | 'indigo' | 'sky' | 'cyan';
+  onClick?: () => void;
+}) {
+  const accentMap = {
+    emerald: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400',
+    indigo: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-400',
+    sky: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
+    cyan: 'border-cyan-500/25 bg-cyan-500/10 text-cyan-400',
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="card group flex flex-col justify-between p-4 text-left transition hover:border-slate-700 hover:bg-surface-850/90"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-400">{label}</span>
+        <div className={`flex h-8 w-8 items-center justify-center rounded-lg border ${accentMap[accent]}`}>
+          <Icon className="h-4 w-4" />
+        </div>
+      </div>
+      <div className="mt-3 flex items-baseline gap-1.5">
+        <span className="font-mono text-2xl font-bold tracking-tight text-slate-100">{value}</span>
+        {unit && <span className="text-xs font-medium text-slate-400">{unit}</span>}
+      </div>
+      <p className="mt-1.5 text-[11px] text-slate-400">{subtext}</p>
+    </button>
+  );
+}
+
+function PipelinePill({
+  label,
+  count,
+  color,
+  icon: Icon,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  color: 'emerald' | 'indigo' | 'sky' | 'rose' | 'slate';
+  icon: typeof Radio;
+  onClick: () => void;
+}) {
+  const dot = {
+    emerald: 'text-emerald-400',
+    indigo: 'text-indigo-400',
+    sky: 'text-sky-400',
+    rose: 'text-rose-400',
+    slate: 'text-slate-400',
+  }[color];
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="card-muted flex items-center justify-between px-4 py-3 text-left transition hover:border-slate-700 hover:bg-surface-800/70"
+    >
+      <div className="flex items-center gap-2.5">
+        <Icon className={`h-4 w-4 ${dot}`} />
+        <span className="text-xs font-medium text-slate-300">{label}</span>
+      </div>
+      <span className="font-mono text-sm font-bold text-slate-100">{count}</span>
+    </button>
+  );
+}

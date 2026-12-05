@@ -1,0 +1,221 @@
+import type {
+  AuthSafety,
+  CircuitBreakerEvent,
+  CreateRuleRequest,
+  CreateServiceRequest,
+  EndpointDetailResponse,
+  EndpointProfile,
+  ErrorResponse,
+  HealthResponse,
+  ListBreakerEventsResponse,
+  ListEndpointsResponse,
+  ListRulesResponse,
+  ListServicesResponse,
+  ListSuggestionsResponse,
+  OverviewStats,
+  PurgeRuleResponse,
+  RollbackRuleRequest,
+  RulePhase,
+  RuleWithStats,
+  ServiceRoute,
+  ShadowSuggestionRequest,
+  Suggestion,
+  SuggestionStatus,
+  UpdateRuleRequest,
+} from './types';
+
+// When served from caas-cp or behind Vite/Nginx proxy, leave VITE_API_BASE empty to use same-origin /api/v1.
+// When VITE_API_BASE is explicitly provided (e.g. http://localhost:8085), send requests directly there.
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').trim().replace(/\/$/, '');
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+function buildUrl(path: string, params?: Record<string, string | undefined>): string {
+  const qs = new URLSearchParams();
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') {
+        qs.set(k, v);
+      }
+    }
+  }
+  const query = qs.toString();
+  return `${API_BASE}${path}${query ? `?${query}` : ''}`;
+}
+
+async function request<T>(path: string, init?: RequestInit, params?: Record<string, string | undefined>): Promise<T> {
+  const url = buildUrl(path, params);
+  const headers: Record<string, string> = {
+    ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch (err) {
+    throw new ApiError(0, err instanceof Error ? `Control Plane unreachable: ${err.message}` : 'Control Plane unreachable');
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  let payload: unknown = null;
+  if (contentType.includes('application/json')) {
+    payload = await res.json().catch(() => null);
+  } else {
+    const text = await res.text().catch(() => '');
+    payload = text ? { error: text } : null;
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      payload && typeof payload === 'object' && 'error' in payload && typeof (payload as ErrorResponse).error === 'string'
+        ? (payload as ErrorResponse).error
+        : `HTTP ${res.status} ${res.statusText}`;
+    throw new ApiError(res.status, errMsg);
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  getHealth(): Promise<HealthResponse> {
+    return request<HealthResponse>('/api/v1/health');
+  },
+
+  async getOverview(): Promise<OverviewStats> {
+    const data = await request<OverviewStats>('/api/v1/overview');
+    return {
+      ...data,
+      recent_breaker_events: data.recent_breaker_events ?? [],
+    };
+  },
+
+  async getServices(): Promise<ServiceRoute[]> {
+    const data = await request<ListServicesResponse>('/api/v1/services');
+    return data.services ?? [];
+  },
+
+  createService(body: CreateServiceRequest): Promise<ServiceRoute> {
+    return request<ServiceRoute>('/api/v1/services', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  async getEndpoints(filters?: { service_id?: string; auth_safety?: AuthSafety | '' }): Promise<EndpointProfile[]> {
+    const data = await request<ListEndpointsResponse>('/api/v1/endpoints', undefined, {
+      service_id: filters?.service_id,
+      auth_safety: filters?.auth_safety || undefined,
+    });
+    return (data.endpoints ?? []).map((ep) => ({
+      ...ep,
+      sample_paths: ep.sample_paths ?? [],
+    }));
+  },
+
+  async getEndpointDetail(id: string): Promise<EndpointDetailResponse> {
+    const data = await request<EndpointDetailResponse>(`/api/v1/endpoints/${encodeURIComponent(id)}`);
+    return {
+      ...data,
+      endpoint: {
+        ...data.endpoint,
+        sample_paths: data.endpoint.sample_paths ?? [],
+      },
+      stability_samples: data.stability_samples ?? [],
+    };
+  },
+
+  async getSuggestions(filters?: { status?: SuggestionStatus | ''; service_id?: string }): Promise<Suggestion[]> {
+    const data = await request<ListSuggestionsResponse>('/api/v1/suggestions', undefined, {
+      status: filters?.status || undefined,
+      service_id: filters?.service_id,
+    });
+    return data.suggestions ?? [];
+  },
+
+  shadowSuggestion(id: string, body?: ShadowSuggestionRequest): Promise<RuleWithStats> {
+    return request<RuleWithStats>(`/api/v1/suggestions/${encodeURIComponent(id)}/shadow`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
+  dismissSuggestion(id: string): Promise<Suggestion> {
+    return request<Suggestion>(`/api/v1/suggestions/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    });
+  },
+
+  adviseSuggestion(id: string): Promise<Suggestion> {
+    return request<Suggestion>(`/api/v1/suggestions/${encodeURIComponent(id)}/advise`, {
+      method: 'POST',
+    });
+  },
+
+  async getRules(filters?: { phase?: RulePhase | ''; service_id?: string }): Promise<ListRulesResponse> {
+    const data = await request<ListRulesResponse>('/api/v1/rules', undefined, {
+      phase: filters?.phase || undefined,
+      service_id: filters?.service_id,
+    });
+    return {
+      ruleset_version: data.ruleset_version ?? 0,
+      rules: data.rules ?? [],
+    };
+  },
+
+  createRule(body: CreateRuleRequest): Promise<RuleWithStats> {
+    return request<RuleWithStats>('/api/v1/rules', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateRule(id: string, body: UpdateRuleRequest): Promise<RuleWithStats> {
+    return request<RuleWithStats>(`/api/v1/rules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteRule(id: string): Promise<void> {
+    return request<void>(`/api/v1/rules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  promoteRule(id: string): Promise<RuleWithStats> {
+    return request<RuleWithStats>(`/api/v1/rules/${encodeURIComponent(id)}/promote`, {
+      method: 'POST',
+    });
+  },
+
+  rollbackRule(id: string, body?: RollbackRuleRequest): Promise<RuleWithStats> {
+    return request<RuleWithStats>(`/api/v1/rules/${encodeURIComponent(id)}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
+  purgeRule(id: string): Promise<PurgeRuleResponse> {
+    return request<PurgeRuleResponse>(`/api/v1/rules/${encodeURIComponent(id)}/purge`, {
+      method: 'POST',
+    });
+  },
+
+  async getBreakerEvents(): Promise<CircuitBreakerEvent[]> {
+    const data = await request<ListBreakerEventsResponse>('/api/v1/circuit-breaker/events');
+    return data.events ?? [];
+  },
+};

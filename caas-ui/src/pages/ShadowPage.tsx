@@ -1,0 +1,369 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FlaskConical,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  Rocket,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import { api } from '../api/client';
+import type { CacheRule, RuleWithStats } from '../api/types';
+import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
+import { RuleEditorModal } from '../components/RuleEditorModal';
+import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useToast } from '../context/ToastContext';
+import { formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+
+interface ShadowPageProps {
+  rules: RuleWithStats[];
+  loading: boolean;
+  onRefresh: () => Promise<void>;
+  onNavigateToSuggestions: () => void;
+}
+
+export function ShadowPage({
+  rules,
+  loading,
+  onRefresh,
+  onNavigateToSuggestions,
+}: ShadowPageProps) {
+  const { notify } = useToast();
+  const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyMap, setBusyMap] = useState<Record<string, string>>({});
+
+  const shadowRules = useMemo(
+    () =>
+      rules
+        .filter((r) => r.rule.phase === 'shadow')
+        .sort((a, b) => {
+          const aTotal = a.stats.shadow_match + a.stats.shadow_mismatch;
+          const bTotal = b.stats.shadow_match + b.stats.shadow_mismatch;
+          return bTotal - aTotal;
+        }),
+    [rules],
+  );
+
+  const summary = useMemo(() => {
+    let matches = 0;
+    let mismatches = 0;
+    let demoted = 0;
+    let readyCount = 0;
+    for (const r of shadowRules) {
+      matches += r.stats.shadow_match;
+      mismatches += r.stats.shadow_mismatch;
+      if (r.rule.status_reason) demoted += 1;
+      const samples = r.stats.shadow_match + r.stats.shadow_mismatch;
+      if (samples >= 10 && r.stats.shadow_accuracy >= 0.95) readyCount += 1;
+    }
+    const total = matches + mismatches;
+    return {
+      total,
+      accuracy: total > 0 ? matches / total : 0,
+      demoted,
+      readyCount,
+    };
+  }, [shadowRules]);
+
+  const handlePromote = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'promote' }));
+    try {
+      await api.promoteRule(id);
+      notify(
+        'success',
+        'Rule Promoted to Live!',
+        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now actively serving cached responses.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Promotion failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleDelete = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'delete' }));
+    try {
+      await api.deleteRule(id);
+      notify('info', 'Shadow rule deleted', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      setConfirmDeleteId(null);
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  if (loading && rules.length === 0) {
+    return <LoadingPanel label="Loading shadow validation rules…" />;
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Shadow Validation"
+        subtitle="Risk-free dry-run evaluation comparing cached hashes against live upstream responses before promotion."
+      />
+
+      {/* Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <SummaryCard label="Shadow Rules" value={String(shadowRules.length)} />
+        <SummaryCard label="Shadow Comparisons" value={formatNumber(summary.total)} />
+        <SummaryCard
+          label="Weighted Accuracy"
+          value={summary.total > 0 ? formatRatePct(summary.accuracy) : '—'}
+          tone={summary.accuracy >= 0.95 ? 'emerald' : summary.total > 0 ? 'amber' : 'slate'}
+        />
+        <SummaryCard
+          label="Ready to Promote"
+          value={String(summary.readyCount)}
+          sub={summary.demoted > 0 ? `${summary.demoted} demoted by circuit breaker` : '≥95% accuracy & ≥10 samples'}
+          tone={summary.demoted > 0 ? 'rose' : 'sky'}
+        />
+      </div>
+
+      {shadowRules.length === 0 ? (
+        <EmptyState
+          title="No Rules in Shadow Mode"
+          description="Select a discovered endpoint in the Suggestions Inbox and click 'Test in Shadow' to begin silent hash comparison without impacting clients."
+          icon={FlaskConical}
+          action={
+            <button type="button" onClick={onNavigateToSuggestions} className="btn-primary">
+              Go to Suggestions Inbox
+            </button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {shadowRules.map((item) => {
+            const { rule, stats } = item;
+            const totalSamples = stats.shadow_match + stats.shadow_mismatch;
+            const accuracyPct = totalSamples > 0 ? stats.shadow_accuracy * 100 : 0;
+            const busy = busyMap[rule.rule_id];
+            const isDemoted = Boolean(rule.status_reason);
+
+            const barColor =
+              totalSamples === 0
+                ? 'bg-slate-600'
+                : accuracyPct >= 95
+                  ? 'bg-emerald-500'
+                  : accuracyPct >= 85
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+
+            const accuracyText =
+              totalSamples === 0
+                ? 'text-slate-400'
+                : accuracyPct >= 95
+                  ? 'text-emerald-300'
+                  : accuracyPct >= 85
+                    ? 'text-amber-300'
+                    : 'text-rose-300';
+
+            return (
+              <div
+                key={rule.rule_id}
+                className={`card overflow-hidden ${
+                  isDemoted ? 'border-amber-500/45' : ''
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-surface-850/60 px-5 py-3.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <MethodBadge method={rule.method} />
+                    <span className="truncate font-mono text-sm font-semibold text-slate-100">
+                      {rule.route_template || rule.path_pattern}
+                    </span>
+                    <ServiceBadge serviceId={rule.service_id} />
+                    <PhaseBadge phase={rule.phase} />
+                    <span className="font-mono text-[10px] text-slate-500">v{rule.version}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => setEditingRule(rule)}
+                      className="btn-secondary"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+
+                    {confirmDeleteId === rule.rule_id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleDelete(item)}
+                          className="btn-danger"
+                        >
+                          {busy === 'delete' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="btn-ghost"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => setConfirmDeleteId(rule.rule_id)}
+                        className="btn-ghost text-slate-400 hover:text-rose-300"
+                        title="Delete rule"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => handlePromote(item)}
+                      className="btn-emerald"
+                    >
+                      {busy === 'promote' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Rocket className="h-3.5 w-3.5" />
+                      )}
+                      Promote to Live
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-4 p-5">
+                  {isDemoted && (
+                    <div className="flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span>
+                        Demoted to Shadow — reason:{' '}
+                        <span className="font-mono font-semibold text-amber-300">{rule.status_reason}</span>.
+                        Verify upstream stability or shorten TTL before re-promoting.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Accuracy Progress Section */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-4">
+                        <span className="flex items-center gap-1.5 text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span className="font-mono font-semibold">{formatNumber(stats.shadow_match)}</span>{' '}
+                          <span className="text-slate-400">matches</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 text-rose-300">
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span className="font-mono font-semibold">{formatNumber(stats.shadow_mismatch)}</span>{' '}
+                          <span className="text-slate-400">mismatches</span>
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Total samples: <span className="font-mono text-slate-200">{formatNumber(totalSamples)}</span>
+                        </span>
+                      </div>
+                      <span className={`font-mono text-sm font-bold ${accuracyText}`}>
+                        {totalSamples > 0 ? `${accuracyPct.toFixed(1)}% accuracy` : 'Awaiting samples…'}
+                      </span>
+                    </div>
+
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                        style={{ width: `${Math.max(totalSamples > 0 ? 2 : 0, Math.min(100, accuracyPct))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Policy Metadata */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
+                        TTL {formatDuration(rule.ttl_seconds)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
+                        <RefreshCw className="h-3 w-3 text-sky-400" />
+                        {rule.enable_background_refresh
+                          ? `SWR ${formatDuration(rule.refresh_interval_seconds)}`
+                          : 'SWR Off'}
+                      </span>
+                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-300">
+                        Canary {formatRatePct(rule.canary_sample_rate)} · Max Drift {formatRatePct(rule.max_drift_rate)}
+                      </span>
+                      <span className="rounded border border-slate-800 bg-surface-950 px-2 py-0.5 font-mono text-slate-400">
+                        Pattern: {rule.path_pattern}
+                      </span>
+                    </div>
+                    <span>Updated {formatRelativeTime(stats.updated_at || rule.updated_at)}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <RuleEditorModal
+        open={editingRule !== null}
+        mode="edit"
+        initialRule={editingRule}
+        onClose={() => setEditingRule(null)}
+        onSaved={() => {
+          void onRefresh();
+        }}
+      />
+    </div>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  sub,
+  tone = 'slate',
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: 'emerald' | 'amber' | 'rose' | 'sky' | 'slate';
+}) {
+  const color = {
+    emerald: 'text-emerald-300',
+    amber: 'text-amber-300',
+    rose: 'text-rose-300',
+    sky: 'text-sky-300',
+    slate: 'text-slate-100',
+  }[tone];
+
+  return (
+    <div className="card-muted px-4 py-3">
+      <p className="text-[11px] font-medium text-slate-400">{label}</p>
+      <p className={`mt-1 font-mono text-lg font-bold ${color}`}>{value}</p>
+      {sub && <p className="mt-0.5 text-[10px] text-slate-500">{sub}</p>}
+    </div>
+  );
+}

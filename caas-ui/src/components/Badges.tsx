@@ -1,0 +1,194 @@
+import {
+  Ban,
+  CheckCircle2,
+  Globe,
+  HelpCircle,
+  Lock,
+  PauseCircle,
+  Radio,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
+} from 'lucide-react';
+import type { AuthSafety, RulePhase, SuggestionStatus } from '../api/types';
+
+export function MethodBadge({ method }: { method: string }) {
+  const m = (method || 'GET').toUpperCase();
+  const palette: Record<string, string> = {
+    GET: 'border-sky-500/30 bg-sky-500/15 text-sky-300',
+    POST: 'border-violet-500/30 bg-violet-500/15 text-violet-300',
+    PUT: 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+    PATCH: 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+    DELETE: 'border-rose-500/30 bg-rose-500/15 text-rose-300',
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider ${
+        palette[m] ?? 'border-slate-600 bg-slate-800 text-slate-300'
+      }`}
+    >
+      {m}
+    </span>
+  );
+}
+
+export function ServiceBadge({ serviceId }: { serviceId: string }) {
+  return (
+    <span className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-300">
+      {serviceId}
+    </span>
+  );
+}
+
+export function AuthSafetyBadge({
+  safety,
+  note,
+  compact = false,
+}: {
+  safety: AuthSafety | string;
+  note?: string;
+  compact?: boolean;
+}) {
+  const configs: Record<
+    string,
+    { label: string; className: string; icon: typeof Globe }
+  > = {
+    public: {
+      label: 'Public',
+      className: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
+      icon: Globe,
+    },
+    shared_behind_auth: {
+      label: 'Shared behind Auth',
+      className: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300',
+      icon: ShieldCheck,
+    },
+    personalized_private: {
+      label: 'Personalized',
+      className: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+      icon: ShieldAlert,
+    },
+    unverified_auth: {
+      label: 'Unverified',
+      className: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+      icon: HelpCircle,
+    },
+    explicit_no_cache: {
+      label: 'Explicit No-Cache',
+      className: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
+      icon: ShieldOff,
+    },
+  };
+
+  const cfg = configs[safety] ?? {
+    label: safety || 'Unknown',
+    className: 'border-slate-600 bg-slate-800 text-slate-300',
+    icon: Lock,
+  };
+  const Icon = cfg.icon;
+
+  return (
+    <span
+      title={note || cfg.label}
+      className={`inline-flex items-center gap-1 rounded-full border font-medium ${
+        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]'
+      } ${cfg.className}`}
+    >
+      <Icon className={compact ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'} />
+      <span>{cfg.label}</span>
+    </span>
+  );
+}
+
+export function PhaseBadge({ phase }: { phase: RulePhase | string }) {
+  if (phase === 'live') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+        <span className="relative flex h-2 w-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+        </span>
+        LIVE
+      </span>
+    );
+  }
+  if (phase === 'shadow') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
+        <Radio className="h-3 w-3" />
+        SHADOW
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
+      <PauseCircle className="h-3 w-3" />
+      PAUSED
+    </span>
+  );
+}
+
+export function SuggestionStatusBadge({ status }: { status: SuggestionStatus | string }) {
+  switch (status) {
+    case 'pending':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+          <Sparkles className="h-3 w-3" />
+          Pending
+        </span>
+      );
+    case 'shadow':
+      return <PhaseBadge phase="shadow" />;
+    case 'live':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
+          <CheckCircle2 className="h-3 w-3" />
+          Live
+        </span>
+      );
+    case 'dismissed':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          <Ban className="h-3 w-3" />
+          Dismissed
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+          {status}
+        </span>
+      );
+  }
+}
+
+export function BlockReasonBadge({ reason }: { reason: string }) {
+  return (
+    <span
+      title={reason}
+      className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-md border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300"
+    >
+      <Ban className="h-3 w-3 shrink-0" />
+      <span className="truncate">{reason}</span>
+    </span>
+  );
+}
+
+export function ConfidenceBadge({ score }: { score: number }) {
+  const s = Math.max(0, Math.min(100, Math.round(score)));
+  const color =
+    s >= 80
+      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+      : s >= 55
+        ? 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+        : 'border-rose-500/35 bg-rose-500/15 text-rose-300';
+
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${color}`}>
+      <span>{s}</span>
+      <span className="text-[10px] opacity-75">/100</span>
+    </span>
+  );
+}

@@ -1,0 +1,363 @@
+import React, { useEffect, useState } from 'react';
+import { Loader2, Save, X } from 'lucide-react';
+import { api } from '../api/client';
+import type { CacheRule, CreateRuleRequest, RulePhase, RuleWithStats, UpdateRuleRequest } from '../api/types';
+import { useToast } from '../context/ToastContext';
+
+interface RuleEditorModalProps {
+  open: boolean;
+  mode: 'create' | 'edit';
+  initialRule?: CacheRule | null;
+  availableServices?: string[];
+  onClose: () => void;
+  onSaved: (saved: RuleWithStats) => void;
+}
+
+export function RuleEditorModal({
+  open,
+  mode,
+  initialRule,
+  availableServices = [],
+  onClose,
+  onSaved,
+}: RuleEditorModalProps) {
+  const { notify } = useToast();
+  const [submitting, setSubmitting] = useState(false);
+
+  const [serviceId, setServiceId] = useState('catalog-api');
+  const [method, setMethod] = useState('GET');
+  const [pathPattern, setPathPattern] = useState('/catalog/config');
+  const [routeTemplate, setRouteTemplate] = useState('');
+  const [phase, setPhase] = useState<RulePhase>('shadow');
+  const [ttlSeconds, setTtlSeconds] = useState(30);
+  const [enableSWR, setEnableSWR] = useState(true);
+  const [refreshIntervalSeconds, setRefreshIntervalSeconds] = useState(24);
+  const [staleIfErrorSeconds, setStaleIfErrorSeconds] = useState(60);
+  const [canarySamplePct, setCanarySamplePct] = useState(5);
+  const [maxDriftPct, setMaxDriftPct] = useState(5);
+  const [cacheKeyHeadersRaw, setCacheKeyHeadersRaw] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    if (mode === 'edit' && initialRule) {
+      setServiceId(initialRule.service_id);
+      setMethod(initialRule.method);
+      setPathPattern(initialRule.path_pattern);
+      setRouteTemplate(initialRule.route_template);
+      setPhase(initialRule.phase);
+      setTtlSeconds(initialRule.ttl_seconds);
+      setEnableSWR(initialRule.enable_background_refresh);
+      setRefreshIntervalSeconds(
+        initialRule.refresh_interval_seconds || Math.max(1, Math.floor(initialRule.ttl_seconds * 0.8)),
+      );
+      setStaleIfErrorSeconds(initialRule.stale_if_error_seconds ?? 60);
+      setCanarySamplePct(Number(((initialRule.canary_sample_rate ?? 0.05) * 100).toFixed(1)));
+      setMaxDriftPct(Number(((initialRule.max_drift_rate ?? 0.05) * 100).toFixed(1)));
+      setCacheKeyHeadersRaw((initialRule.cache_key_headers ?? []).join(', '));
+    } else {
+      setServiceId(availableServices[0] ?? 'catalog-api');
+      setMethod('GET');
+      setPathPattern('');
+      setRouteTemplate('');
+      setPhase('shadow');
+      setTtlSeconds(30);
+      setEnableSWR(true);
+      setRefreshIntervalSeconds(24);
+      setStaleIfErrorSeconds(60);
+      setCanarySamplePct(5);
+      setMaxDriftPct(5);
+      setCacheKeyHeadersRaw('');
+    }
+  }, [open, mode, initialRule, availableServices]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedTtl = Math.max(1, Math.round(Number(ttlSeconds) || 0));
+    const parsedRefresh = enableSWR
+      ? Math.max(1, Math.min(parsedTtl, Math.round(Number(refreshIntervalSeconds) || Math.floor(parsedTtl * 0.8))))
+      : 0;
+    const parsedStale = Math.max(0, Math.round(Number(staleIfErrorSeconds) || 0));
+    const canaryRate = Math.max(0, Math.min(1, (Number(canarySamplePct) || 0) / 100));
+    const maxDriftRate = Math.max(0.001, Math.min(1, (Number(maxDriftPct) || 5) / 100));
+    const cacheKeyHeaders = cacheKeyHeadersRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    setSubmitting(true);
+    try {
+      let saved: RuleWithStats;
+      if (mode === 'create') {
+        if (!serviceId.trim() || !pathPattern.trim()) {
+          notify('error', 'Missing required fields', 'Service ID and Path Pattern are required.');
+          setSubmitting(false);
+          return;
+        }
+        const payload: CreateRuleRequest = {
+          service_id: serviceId.trim(),
+          method: method.trim().toUpperCase() || 'GET',
+          path_pattern: pathPattern.trim(),
+          route_template: routeTemplate.trim() || undefined,
+          cache_key_headers: cacheKeyHeaders.length > 0 ? cacheKeyHeaders : undefined,
+          ttl_seconds: parsedTtl,
+          enable_background_refresh: enableSWR,
+          refresh_interval_seconds: parsedRefresh,
+          stale_if_error_seconds: parsedStale,
+          canary_sample_rate: canaryRate,
+          max_drift_rate: maxDriftRate,
+          phase,
+        };
+        saved = await api.createRule(payload);
+        notify('success', 'Rule created', `${saved.rule.method} ${saved.rule.route_template || saved.rule.path_pattern} (${saved.rule.phase})`);
+      } else {
+        if (!initialRule) return;
+        const payload: UpdateRuleRequest = {
+          ttl_seconds: parsedTtl,
+          enable_background_refresh: enableSWR,
+          refresh_interval_seconds: parsedRefresh,
+          stale_if_error_seconds: parsedStale,
+          canary_sample_rate: canaryRate,
+          max_drift_rate: maxDriftRate,
+          cache_key_headers: cacheKeyHeaders,
+        };
+        saved = await api.updateRule(initialRule.rule_id, payload);
+        notify('success', 'Rule updated', `v${saved.rule.version} — TTL ${saved.rule.ttl_seconds}s synced to proxies.`);
+      }
+      onSaved(saved);
+      onClose();
+    } catch (err) {
+      notify('error', mode === 'create' ? 'Failed to create rule' : 'Failed to update rule', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-700/90 bg-surface-900 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">
+              {mode === 'create' ? 'Create Manual Cache Rule' : 'Edit Rule TTL & Guardrails'}
+            </h2>
+            {mode === 'edit' && initialRule && (
+              <p className="mt-0.5 font-mono text-xs text-slate-400">
+                {initialRule.method} {initialRule.route_template || initialRule.path_pattern} · {initialRule.service_id}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+          {mode === 'create' && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">Service ID *</label>
+                  <input
+                    list="caas-services-datalist"
+                    value={serviceId}
+                    onChange={(e) => setServiceId(e.target.value)}
+                    placeholder="catalog-api"
+                    required
+                    className="input-field w-full font-mono"
+                  />
+                  <datalist id="caas-services-datalist">
+                    {availableServices.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">HTTP Method *</label>
+                  <select value={method} onChange={(e) => setMethod(e.target.value)} className="input-field w-full font-mono">
+                    <option value="GET">GET</option>
+                    <option value="HEAD">HEAD</option>
+                    <option value="POST">POST</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                    Path Pattern * <span className="text-slate-500">(exact, *, or ~regex)</span>
+                  </label>
+                  <input
+                    value={pathPattern}
+                    onChange={(e) => setPathPattern(e.target.value)}
+                    placeholder="/catalog/products/*"
+                    required
+                    className="input-field w-full font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                    Route Template <span className="text-slate-500">(optional)</span>
+                  </label>
+                  <input
+                    value={routeTemplate}
+                    onChange={(e) => setRouteTemplate(e.target.value)}
+                    placeholder="/catalog/products/{id}"
+                    className="input-field w-full font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-300">Initial Rollout Phase</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['shadow', 'live', 'paused'] as RulePhase[]).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPhase(p)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium uppercase tracking-wide transition ${
+                        phase === p
+                          ? p === 'live'
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            : p === 'shadow'
+                              ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-300'
+                              : 'border-slate-500 bg-slate-700/60 text-slate-100'
+                          : 'border-slate-800 bg-surface-950 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-300">TTL (seconds) *</label>
+              <input
+                type="number"
+                min={1}
+                max={86400}
+                value={ttlSeconds}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setTtlSeconds(next);
+                  if (enableSWR && next > 0) {
+                    setRefreshIntervalSeconds(Math.max(1, Math.floor(next * 0.8)));
+                  }
+                }}
+                className="input-field w-full font-mono"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-300">Stale-if-Error (seconds)</label>
+              <input
+                type="number"
+                min={0}
+                max={86400}
+                value={staleIfErrorSeconds}
+                onChange={(e) => setStaleIfErrorSeconds(Number(e.target.value))}
+                className="input-field w-full font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-surface-950/70 p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-slate-200">Proactive Background Refresh (SWR)</p>
+                <p className="text-[11px] text-slate-400">Refresh cache asynchronously before TTL expires</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enableSWR}
+                onClick={() => setEnableSWR((v) => !v)}
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                  enableSWR ? 'bg-sky-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    enableSWR ? 'translate-x-4' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+            {enableSWR && (
+              <div className="mt-3 flex items-center gap-3">
+                <label className="text-[11px] text-slate-400">Refresh Interval (s):</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={ttlSeconds}
+                  value={refreshIntervalSeconds}
+                  onChange={(e) => setRefreshIntervalSeconds(Number(e.target.value))}
+                  className="input-field w-24 font-mono"
+                />
+                <span className="text-[11px] text-slate-500">Recommended ~80% of TTL</span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-300">Canary Sample Rate (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={100}
+                value={canarySamplePct}
+                onChange={(e) => setCanarySamplePct(Number(e.target.value))}
+                className="input-field w-full font-mono"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-300">Max Drift Threshold (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={0.5}
+                max={100}
+                value={maxDriftPct}
+                onChange={(e) => setMaxDriftPct(Number(e.target.value))}
+                className="input-field w-full font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-300">
+              Vary Cache Key Headers <span className="text-slate-500">(comma-separated, optional)</span>
+            </label>
+            <input
+              value={cacheKeyHeadersRaw}
+              onChange={(e) => setCacheKeyHeadersRaw(e.target.value)}
+              placeholder="Accept-Language, X-Currency"
+              className="input-field w-full font-mono"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-slate-800 pt-3">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={submitting} className="btn-primary">
+              {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {mode === 'create' ? 'Create Rule' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

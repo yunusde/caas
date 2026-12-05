@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    border-color: rgb(30 41 59 / 0.85);
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0b1120;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #1e293b;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-800/90 bg-surface-900/90 shadow-lg shadow-black/20;
+  }
+
+  .card-muted {
+    @apply rounded-lg border border-slate-800/70 bg-surface-850/70;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-sky-500/40 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-sky-500 text-slate-950 font-semibold hover:bg-sky-400 active:bg-sky-600 shadow-sm shadow-sky-500/20;
+  }
+
+  .btn-emerald {
+    @apply btn bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-400 active:bg-emerald-600 shadow-sm shadow-emerald-500/20;
+  }
+
+  .btn-secondary {
+    @apply btn border border-slate-700/80 bg-slate-800/80 text-slate-200 hover:bg-slate-700/80 hover:border-slate-600;
+  }
+
+  .btn-amber {
+    @apply btn border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 hover:border-amber-400/60;
+  }
+
+  .btn-danger {
+    @apply btn border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 hover:border-rose-400/60;
+  }
+
+  .btn-ghost {
+    @apply btn text-slate-400 hover:bg-slate-800/70 hover:text-slate-100;
+  }
+
+  .input-field {
+    @apply rounded-lg border border-slate-700/80 bg-surface-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40;
+  }
+}
