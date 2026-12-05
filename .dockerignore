@@ -1,0 +1,6 @@
+.git
+caas-ui/node_modules
+caas-ui/dist
+*.db
+*.db-shm
+*.db-wal
