@@ -1,0 +1,56 @@
+caas-proxy/Dockerfile
+  h_b1da08519317bf 1-12
+caas-proxy/cache/cache.go
+  h_b1da08519317bf 1-291
+caas-proxy/cache/cache_test.go
+  h_b1da08519317bf 1-277
+caas-proxy/config/config.go
+  h_b1da08519317bf 1-177
+caas-proxy/config/config_test.go
+  h_b1da08519317bf 1-66
+caas-proxy/events/dispatcher.go
+  h_b1da08519317bf 1-262
+caas-proxy/events/dispatcher_test.go
+  h_b1da08519317bf 1-214
+caas-proxy/go.mod
+  h_b1da08519317bf 1-34
+caas-proxy/go.sum
+  h_b1da08519317bf 1-124
+caas-proxy/main.go
+  h_b1da08519317bf 1-174
+caas-proxy/main_test.go
+  h_b1da08519317bf 1-102
+caas-proxy/metrics/metrics.go
+  h_b1da08519317bf 1-49
+caas-proxy/privacy/privacy.go
+  h_b1da08519317bf 1-88
+caas-proxy/privacy/privacy_test.go
+  h_b1da08519317bf 1-88
+caas-proxy/proxy/proxy.go
+  h_b1da08519317bf 1-657
+caas-proxy/proxy/proxy_test.go
+  h_b1da08519317bf 1-682
+caas-proxy/router/router.go
+  h_b1da08519317bf 1-202
+caas-proxy/router/router_test.go
+  h_b1da08519317bf 1-227
+caas-proxy/sync/client.go
+  h_b1da08519317bf 1-365
+caas-proxy/sync/client_test.go
+  h_b1da08519317bf 1-272
+caas-proxy/telemetry/tracker.go
+  h_b1da08519317bf 1-134
+caas-proxy/telemetry/tracker_test.go
+  h_b1da08519317bf 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "298d1339020106ef4d3be51a1e7fce55064bcfa3",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
