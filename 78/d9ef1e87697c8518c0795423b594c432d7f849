@@ -1,0 +1,16 @@
+deploy/README.md
+  h_b1da08519317bf 9,32-33
+deploy/docker-compose.yml
+  h_b1da08519317bf 72-108,111-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "78d9ef1e87697c8518c0795423b594c432d7f849",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
