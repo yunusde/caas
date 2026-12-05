@@ -1,0 +1,38 @@
+listen_addr: ":8085"
+ui_dir: "/app/ui"
+
+storage:
+  driver: "postgres"
+  dsn: "postgres://caas:caas@postgres:5432/caas?sslmode=disable"
+
+ingest:
+  kafka:
+    enabled: true
+    brokers:
+      - "kafka:9092"
+    topic: "caas-traffic-events"
+    group_id: "caas-cp"
+
+analyzer:
+  min_requests: 15
+  min_observation_seconds: 15
+  min_distinct_auth: 2
+  auto_shadow: false
+  safety_factor: 0.7
+  cardinality_threshold: 25
+  checkpoint_interval_seconds: 10
+  event_ring_size: 500
+  max_concrete_keys: 5000
+
+circuit_breaker:
+  min_canary_samples: 8
+  default_max_drift_rate: 0.05
+  window_seconds: 300
+
+llm:
+  enabled: false
+  provider: "noop"
+  api_url: ""
+  api_key: "${CAAS_LLM_API_KEY}"
+  model: ""
+  timeout: "10s"

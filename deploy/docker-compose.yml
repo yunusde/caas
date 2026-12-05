@@ -1,0 +1,73 @@
+services:
+  demo-upstream:
+    build:
+      context: ../demo-upstream
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    restart: unless-stopped
+
+  caas-cp:
+    build:
+      context: ..
+      dockerfile: caas-cp/Dockerfile
+    command: ["-config", "/etc/caas/caas-cp.yaml"]
+    ports:
+      - "8085:8085"
+    environment:
+      CAAS_LLM_API_KEY: "${CAAS_LLM_API_KEY:-}"
+    volumes:
+      - ./caas-cp.yaml:/etc/caas/caas-cp.yaml:ro
+      - caas-cp-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  caas-proxy:
+    build:
+      context: ..
+      dockerfile: caas-proxy/Dockerfile
+    command: ["-config", "/etc/caas/caas-proxy.yaml"]
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      CAAS_AUTH_SALT: "${CAAS_AUTH_SALT:-caas-demo-salt-change-in-prod}"
+    volumes:
+      - ./caas-proxy.yaml:/etc/caas/caas-proxy.yaml:ro
+    depends_on:
+      demo-upstream:
+        condition: service_healthy
+      caas-cp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  caas-ui:
+    build:
+      context: ../caas-ui
+      dockerfile: Dockerfile
+    ports:
+      - "3001:80"
+    depends_on:
+      caas-cp:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caas-cp-data:
