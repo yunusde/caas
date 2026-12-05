@@ -1,0 +1,117 @@
+package schemas
+
+import "time"
+
+// ErrorResponse is the standard JSON error payload returned by caas-cp REST endpoints.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+// CreateServiceRequest registers or updates a routed upstream service.
+type CreateServiceRequest struct {
+	ServiceID   string `json:"service_id"`
+	Upstream    string `json:"upstream"`
+	Host        string `json:"host,omitempty"`
+	PathPrefix  string `json:"path_prefix,omitempty"`
+	StripPrefix bool   `json:"strip_prefix,omitempty"`
+}
+
+// ShadowSuggestionRequest moves a pending suggestion into Shadow mode with optional overrides.
+type ShadowSuggestionRequest struct {
+	TTLSeconds              *int     `json:"ttl_seconds,omitempty"`
+	EnableBackgroundRefresh *bool    `json:"enable_background_refresh,omitempty"`
+	RefreshIntervalSeconds  *int     `json:"refresh_interval_seconds,omitempty"`
+	StaleIfErrorSeconds     *int     `json:"stale_if_error_seconds,omitempty"`
+	CanarySampleRate        *float64 `json:"canary_sample_rate,omitempty"`
+	MaxDriftRate            *float64 `json:"max_drift_rate,omitempty"`
+}
+
+// CreateRuleRequest creates a cache rule directly via REST API.
+type CreateRuleRequest struct {
+	ServiceID               string   `json:"service_id"`
+	Method                  string   `json:"method"`
+	PathPattern             string   `json:"path_pattern"`
+	RouteTemplate           string   `json:"route_template,omitempty"`
+	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+	TTLSeconds              int      `json:"ttl_seconds"`
+	EnableBackgroundRefresh bool     `json:"enable_background_refresh"`
+	RefreshIntervalSeconds  int      `json:"refresh_interval_seconds,omitempty"`
+	StaleIfErrorSeconds     int      `json:"stale_if_error_seconds,omitempty"`
+	CanarySampleRate        float64  `json:"canary_sample_rate,omitempty"`
+	MaxDriftRate            float64  `json:"max_drift_rate,omitempty"`
+	Phase                   string   `json:"phase,omitempty"` // defaults to shadow
+}
+
+// UpdateRuleRequest patches mutable fields of an existing cache rule.
+type UpdateRuleRequest struct {
+	TTLSeconds              *int     `json:"ttl_seconds,omitempty"`
+	EnableBackgroundRefresh *bool    `json:"enable_background_refresh,omitempty"`
+	RefreshIntervalSeconds  *int     `json:"refresh_interval_seconds,omitempty"`
+	StaleIfErrorSeconds     *int     `json:"stale_if_error_seconds,omitempty"`
+	CanarySampleRate        *float64 `json:"canary_sample_rate,omitempty"`
+	MaxDriftRate            *float64 `json:"max_drift_rate,omitempty"`
+	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+}
+
+// RollbackRuleRequest demotes a live rule back to shadow or paused.
+type RollbackRuleRequest struct {
+	TargetPhase string `json:"target_phase,omitempty"` // shadow (default) | paused
+	Reason      string `json:"reason,omitempty"`
+}
+
+// PurgeRuleResponse confirms a rule's purge_epoch bump.
+type PurgeRuleResponse struct {
+	RuleID         string `json:"rule_id"`
+	PurgeEpoch     int64  `json:"purge_epoch"`
+	RulesetVersion int64  `json:"ruleset_version"`
+}
+
+// ListServicesResponse wraps registered services.
+type ListServicesResponse struct {
+	Services []ServiceRoute `json:"services"`
+}
+
+// ListEndpointsResponse wraps discovered endpoint profiles.
+type ListEndpointsResponse struct {
+	Endpoints []EndpointProfile `json:"endpoints"`
+}
+
+// StabilityBucket represents one point in an endpoint's stability history.
+type StabilitySample struct {
+	ConcreteKey     string    `json:"concrete_key"`
+	StableSeconds   float64   `json:"stable_seconds"`
+	HitCount        int       `json:"hit_count"`
+	HashChanged     bool      `json:"hash_changed"`
+	ObservedAt      time.Time `json:"observed_at"`
+}
+
+// EndpointDetailResponse provides deep inspection data for a single endpoint profile.
+type EndpointDetailResponse struct {
+	Endpoint         EndpointProfile   `json:"endpoint"`
+	Suggestion       *Suggestion       `json:"suggestion,omitempty"`
+	Rule             *RuleWithStats    `json:"rule,omitempty"`
+	StabilitySamples []StabilitySample `json:"stability_samples,omitempty"`
+}
+
+// ListSuggestionsResponse wraps generated cache suggestions.
+type ListSuggestionsResponse struct {
+	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// ListRulesResponse wraps all cache rules with accumulated runtime stats.
+type ListRulesResponse struct {
+	RulesetVersion int64           `json:"ruleset_version"`
+	Rules          []RuleWithStats `json:"rules"`
+}
+
+// ListBreakerEventsResponse wraps recent circuit-breaker transitions.
+type ListBreakerEventsResponse struct {
+	Events []CircuitBreakerEvent `json:"events"`
+}
+
+// SyncStreamEvent is sent as JSON on SSE `data:` lines from /api/v1/proxy/sync/stream.
+type SyncStreamEvent struct {
+	Type           string    `json:"type"` // ruleset_updated | purge
+	RulesetVersion int64     `json:"ruleset_version"`
+	Timestamp      time.Time `json:"timestamp"`
+}
