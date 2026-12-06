@@ -28,6 +28,7 @@ import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useToast } from '../context/ToastContext';
 import {
+  describeStatusReason,
   formatBytes,
   formatDuration,
   formatLatency,
@@ -562,7 +563,9 @@ export function LiveRulesPage({
                       <span>Vary: {rule.cache_key_headers.join(', ')}</span>
                     )}
                     {rule.status_reason && (
-                      <span className="text-amber-700 dark:text-amber-400">Note: {rule.status_reason}</span>
+                      <span className="font-sans text-amber-700 dark:text-amber-400" title={rule.status_reason}>
+                        {describeStatusReason(rule.status_reason).title}
+                      </span>
                     )}
                   </div>
                   <span className="flex items-center gap-1">

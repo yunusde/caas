@@ -43,6 +43,7 @@ import type { EndpointDetailResponse } from '../api/types';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import {
+  describeStatusReason,
   formatBytes,
   formatClockTime,
   formatDuration,
@@ -991,9 +992,13 @@ export function EndpointDetailDrawer({
                           <span className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                             {ev.from_phase} <ArrowRight className="h-2.5 w-2.5" /> {ev.to_phase}
                           </span>
-                          <span className="font-mono text-amber-700 dark:text-amber-300">{ev.reason}</span>
+                          <span className="font-medium text-amber-800 dark:text-amber-300">
+                            {describeStatusReason(ev.reason).title}
+                          </span>
                           <span className="text-slate-600 dark:text-slate-400">
-                            drift <strong className="font-mono text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</strong> ({ev.sample_count} samples)
+                            — cached responses diverged on{' '}
+                            <strong className="font-mono text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</strong>{' '}
+                            of {ev.sample_count} canary checks
                           </span>
                         </div>
                         <div className="flex items-center gap-2">

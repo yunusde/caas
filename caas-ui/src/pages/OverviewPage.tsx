@@ -41,6 +41,7 @@ import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import {
+  describeStatusReason,
   formatBytes,
   formatDuration,
   formatLatency,
@@ -853,15 +854,11 @@ export function OverviewPage({
                       )}
                     </div>
                     <p className="text-xs text-slate-700 dark:text-slate-300">
-                      Reason: <span className="font-mono text-amber-700 dark:text-amber-300">{ev.reason}</span> · Observed drift{' '}
-                      <span
-                        className={`font-mono font-semibold ${
-                          isActive ? 'text-rose-700 dark:text-rose-300' : 'text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {formatRatePct(ev.drift_rate)}
-                      </span>{' '}
-                      across <span className="font-mono text-slate-900 dark:text-slate-200">{ev.sample_count}</span> canary samples
+                      {describeStatusReason(ev.reason, {
+                        driftRate: ev.drift_rate,
+                        maxDriftRate: currentRule?.max_drift_rate,
+                        sampleCount: ev.sample_count,
+                      }).detail}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

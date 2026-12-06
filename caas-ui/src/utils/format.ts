@@ -91,3 +91,74 @@ export function formatClockTime(date: Date | string | null | undefined): string 
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+
+export interface StatusReasonDescription {
+  title: string;
+  detail: string;
+  guidance?: string;
+}
+
+export function describeStatusReason(
+  reason: string | undefined | null,
+  ctx?: {
+    driftRate?: number;
+    maxDriftRate?: number;
+    sampleCount?: number;
+    ttlSeconds?: number;
+  },
+): StatusReasonDescription {
+  const code = (reason ?? '').trim();
+  switch (code) {
+    case 'auto_demoted_drift': {
+      const hasDrift = ctx?.driftRate !== undefined && ctx.driftRate > 0;
+      const hasMax = ctx?.maxDriftRate !== undefined && ctx.maxDriftRate > 0;
+      const hasSamples = ctx?.sampleCount !== undefined && ctx.sampleCount > 0;
+
+      let detail: string;
+      if (hasDrift && hasMax) {
+        detail = `Cached responses stopped matching live upstream responses on ${formatRatePct(ctx.driftRate)} of canary checks${
+          hasSamples ? ` (${ctx.sampleCount} samples)` : ''
+        }, exceeding the ${formatRatePct(ctx.maxDriftRate)} drift limit. CaaS automatically moved this rule back to Shadow mode to avoid serving stale data.`;
+      } else if (hasDrift) {
+        detail = `Cached responses stopped matching live upstream responses on ${formatRatePct(ctx.driftRate)} of canary checks${
+          hasSamples ? ` (${ctx.sampleCount} samples)` : ''
+        }. CaaS automatically moved this rule back to Shadow mode to avoid serving stale data.`;
+      } else {
+        detail =
+          'Cached responses started diverging from live upstream responses beyond the allowed drift limit, so CaaS automatically moved this rule back to Shadow mode to avoid serving stale data.';
+      }
+
+      const ttlHint = ctx?.ttlSeconds ? ` (currently ${formatDuration(ctx.ttlSeconds)})` : '';
+      return {
+        title: 'Auto-demoted due to response drift',
+        detail,
+        guidance: `Try shortening the TTL${ttlHint}, raising the Max Drift Threshold if periodic updates are expected, or waiting for upstream responses to stabilize before re-promoting.`,
+      };
+    }
+    case 'manual_demote_to_shadow':
+      return {
+        title: 'Demoted to Shadow by operator',
+        detail: 'Moved back to Shadow mode manually so it validates accuracy silently without serving cached responses.',
+      };
+    case 'manual_rollback':
+      return {
+        title: 'Rolled back by operator',
+        detail: 'Manually removed from Live caching and returned to a non-serving phase.',
+      };
+    case 'emergency_pause_all':
+      return {
+        title: 'Paused by Emergency Kill-Switch',
+        detail: 'All active rules were paused during an emergency stop. Proxies are bypassing cache and forwarding traffic directly to upstream.',
+      };
+    case 'resume_shadow_validation':
+      return {
+        title: 'Resumed in Shadow validation',
+        detail: 'Moved from Paused into Shadow mode to re-verify cache accuracy before promoting to Live.',
+      };
+    default:
+      return {
+        title: 'Moved out of Live mode',
+        detail: code ? `Operator note: ${code}` : 'This rule is not currently serving cached responses.',
+      };
+  }
+}

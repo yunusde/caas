@@ -17,7 +17,7 @@ import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useToast } from '../context/ToastContext';
-import { formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+import { describeStatusReason, formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
 
 interface ShadowPageProps {
   rules: RuleWithStats[];
@@ -271,16 +271,26 @@ export function ShadowPage({
                 </div>
 
                 <div className="space-y-4 p-5">
-                  {isDemoted && (
-                    <div className="flex items-center gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <span>
-                        Demoted to Shadow — reason:{' '}
-                        <span className="font-mono font-semibold text-amber-800 dark:text-amber-300">{rule.status_reason}</span>.
-                        Verify upstream stability or shorten TTL before re-promoting.
-                      </span>
-                    </div>
-                  )}
+                  {isDemoted && (() => {
+                    const desc = describeStatusReason(rule.status_reason, {
+                      driftRate: stats.canary_drift,
+                      maxDriftRate: rule.max_drift_rate,
+                      sampleCount: stats.canary_match + stats.canary_mismatch,
+                      ttlSeconds: rule.ttl_seconds,
+                    });
+                    return (
+                      <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <div className="space-y-1">
+                          <p className="font-semibold text-amber-950 dark:text-amber-100">{desc.title}</p>
+                          <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/90">{desc.detail}</p>
+                          {desc.guidance && (
+                            <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85">{desc.guidance}</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Accuracy Progress Section */}
                   <div className="space-y-2">
