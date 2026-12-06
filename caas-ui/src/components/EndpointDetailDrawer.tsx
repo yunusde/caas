@@ -249,6 +249,29 @@ export function EndpointDetailDrawer({
     }
   };
 
+  const handleDemoteToShadow = async () => {
+    if (!ruleWithStats) return;
+    setBusyAction('demote');
+    try {
+      const wasLive = ruleWithStats.rule.phase === 'live';
+      await api.rollbackRule(ruleWithStats.rule.rule_id, {
+        target_phase: 'shadow',
+        reason: wasLive ? 'manual_demote_to_shadow' : 'resume_shadow_validation',
+      });
+      notify(
+        'info',
+        wasLive ? 'Rule demoted to Shadow' : 'Rule moved to Shadow',
+        `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`,
+      );
+      await loadDetail(endpointId, true);
+      onActionComplete?.();
+    } catch (err) {
+      notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handlePurgeRule = async () => {
     if (!ruleWithStats) return;
     setBusyAction('purge');
@@ -799,6 +822,21 @@ export function EndpointDetailDrawer({
                       <PhaseBadge phase={ruleWithStats.rule.phase} />
                     </div>
                     <div className="flex items-center gap-1.5">
+                      {ruleWithStats.rule.phase === 'paused' && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={handleDemoteToShadow}
+                          className="btn !py-1 text-[11px] border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                        >
+                          {busyAction === 'demote' ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <FlaskConical className="h-3 w-3" />
+                          )}
+                          Move to Shadow
+                        </button>
+                      )}
                       {ruleWithStats.rule.phase !== 'live' && (
                         <button
                           type="button"
@@ -815,19 +853,34 @@ export function EndpointDetailDrawer({
                         </button>
                       )}
                       {ruleWithStats.rule.phase === 'live' && (
-                        <button
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={handlePurgeRule}
-                          className="btn-secondary !py-1 text-[11px]"
-                        >
-                          {busyAction === 'purge' ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Eraser className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
-                          )}
-                          Purge Cache
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={handleDemoteToShadow}
+                            className="btn !py-1 text-[11px] border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                          >
+                            {busyAction === 'demote' ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <FlaskConical className="h-3 w-3" />
+                            )}
+                            Demote to Shadow
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={handlePurgeRule}
+                            className="btn-secondary !py-1 text-[11px]"
+                          >
+                            {busyAction === 'purge' ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Eraser className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
+                            )}
+                            Purge Cache
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

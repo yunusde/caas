@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Loader2, RotateCcw, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { CacheRule, RuleWithStats } from '../api/types';
@@ -15,6 +15,12 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
   const [targetPhase, setTargetPhase] = useState<'shadow' | 'paused'>('shadow');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!rule) return;
+    setTargetPhase('shadow');
+    setReason('');
+  }, [rule?.rule_id]);
 
   if (!rule) return null;
 
@@ -46,7 +52,7 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Rollback Live Cache Rule</h2>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Demote / Rollback Live Cache Rule</h2>
           </div>
           <button
             type="button"

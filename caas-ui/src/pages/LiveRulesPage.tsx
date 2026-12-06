@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Clock,
   Eraser,
+  FlaskConical,
   HardDriveDownload,
   Loader2,
   Pencil,
@@ -122,6 +123,29 @@ export function LiveRulesPage({
       await onRefresh();
     } catch (err) {
       notify('error', 'Promote failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleDemoteToShadow = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'demote' }));
+    try {
+      const reason = r.rule.phase === 'live' ? 'manual_demote_to_shadow' : 'resume_shadow_validation';
+      await api.rollbackRule(id, { target_phase: 'shadow', reason });
+      notify(
+        'info',
+        r.rule.phase === 'live' ? 'Demoted to Shadow' : 'Moved to Shadow',
+        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now validating silently in Shadow mode.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -292,29 +316,62 @@ export function LiveRulesPage({
                     </button>
 
                     {rule.phase === 'live' ? (
-                      <button
-                        type="button"
-                        disabled={Boolean(busy)}
-                        onClick={() => setRollbackRule(rule)}
-                        className="btn-amber"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Rollback
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleDemoteToShadow(item)}
+                          className="btn border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                          title="Demote rule from Live back to Shadow validation"
+                        >
+                          {busy === 'demote' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FlaskConical className="h-3.5 w-3.5" />
+                          )}
+                          Demote to Shadow
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => setRollbackRule(rule)}
+                          className="btn-amber"
+                          title="Pause or rollback with an audit reason"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Rollback / Pause
+                        </button>
+                      </>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={Boolean(busy)}
-                        onClick={() => handlePromote(item)}
-                        className="btn-emerald"
-                      >
-                        {busy === 'promote' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Rocket className="h-3.5 w-3.5" />
-                        )}
-                        Promote to Live
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleDemoteToShadow(item)}
+                          className="btn border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                          title="Resume rule in Shadow validation mode"
+                        >
+                          {busy === 'demote' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FlaskConical className="h-3.5 w-3.5" />
+                          )}
+                          Move to Shadow
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handlePromote(item)}
+                          className="btn-emerald"
+                        >
+                          {busy === 'promote' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Rocket className="h-3.5 w-3.5" />
+                          )}
+                          Promote to Live
+                        </button>
+                      </>
                     )}
 
                     {confirmDeleteId === rule.rule_id ? (
