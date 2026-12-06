@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,27 @@ type sseSubscriber struct {
 	ch      chan schemas.SyncStreamEvent
 }
 
+type proxyState struct {
+	proxyID               string
+	syncMode              string
+	listenAddr            string
+	adminAddr             string
+	serviceIDs            []string
+	currentRulesetVersion int64
+	cachingDisabled       bool
+	flushEpoch            int64
+	lastFlushEpoch        int64
+	forceResync           bool
+	cacheL1Bytes          int64
+	cacheL1MaxBytes       int64
+	cacheL1Items          int
+	cacheL2Enabled        bool
+	startedAt             *time.Time
+	firstSeen             time.Time
+	lastSeen              time.Time
+	syncCount             int64
+}
+
 // Manager coordinates rule lifecycle transitions, monotonic ruleset versioning,
 // SSE fan-out to connected proxies, proxy heartbeat tracking, and the live canary drift circuit breaker.
 type Manager struct {
@@ -45,7 +67,7 @@ type Manager struct {
 	cfg  config.CircuitBreakerConfig
 
 	mu            sync.Mutex
-	proxies       map[string]time.Time // proxyID -> last seen
+	proxies       map[string]*proxyState // proxyID -> live state
 	nextSubID     uint64
 	subscribers   map[uint64]*sseSubscriber
 	canaryWindows map[string][]canaryWindowEntry // ruleID -> recent canary deltas
@@ -65,7 +87,7 @@ func NewManager(repo store.Repository, cfg config.CircuitBreakerConfig) *Manager
 	return &Manager{
 		repo:          repo,
 		cfg:           cfg,
-		proxies:       make(map[string]time.Time),
+		proxies:       make(map[string]*proxyState),
 		subscribers:   make(map[uint64]*sseSubscriber),
 		canaryWindows: make(map[string][]canaryWindowEntry),
 	}
@@ -73,8 +95,22 @@ func NewManager(repo store.Repository, cfg config.CircuitBreakerConfig) *Manager
 
 // --- SSE Hub & Connected Proxy Registry ---
 
+func (m *Manager) getOrCreateProxyLocked(proxyID string, now time.Time) *proxyState {
+	st, ok := m.proxies[proxyID]
+	if !ok {
+		st = &proxyState{
+			proxyID:   proxyID,
+			firstSeen: now,
+			lastSeen:  now,
+		}
+		m.proxies[proxyID] = st
+	}
+	return st
+}
+
 // Subscribe registers an SSE listener for ruleset/purge notifications and returns its event channel + cleanup func.
 func (m *Manager) Subscribe(proxyID string) (<-chan schemas.SyncStreamEvent, func()) {
+	now := time.Now().UTC()
 	m.mu.Lock()
 	m.nextSubID++
 	id := m.nextSubID
@@ -85,9 +121,13 @@ func (m *Manager) Subscribe(proxyID string) (<-chan schemas.SyncStreamEvent, fun
 	}
 	m.subscribers[id] = sub
 	if proxyID != "" {
-		m.proxies[proxyID] = time.Now().UTC()
+		st := m.getOrCreateProxyLocked(proxyID, now)
+		st.lastSeen = now
+		if st.syncMode == "" {
+			st.syncMode = "sse"
+		}
 	}
-	active := m.countConnectedLocked(time.Now().UTC())
+	active := m.countConnectedLocked(now)
 	m.mu.Unlock()
 
 	metrics.ConnectedProxies.Set(float64(active))
@@ -105,6 +145,22 @@ func (m *Manager) Subscribe(proxyID string) (<-chan schemas.SyncStreamEvent, fun
 	return sub.ch, unsub
 }
 
+func sendSSEEvent(sub *sseSubscriber, ev schemas.SyncStreamEvent) {
+	select {
+	case sub.ch <- ev:
+	default:
+		// Drop oldest unread notification so the proxy gets the latest event.
+		select {
+		case <-sub.ch:
+		default:
+		}
+		select {
+		case sub.ch <- ev:
+		default:
+		}
+	}
+}
+
 // Broadcast notifies all connected SSE clients of a ruleset version bump or purge event.
 func (m *Manager) Broadcast(eventType string, version int64) {
 	ev := schemas.SyncStreamEvent{
@@ -116,18 +172,24 @@ func (m *Manager) Broadcast(eventType string, version int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, sub := range m.subscribers {
-		select {
-		case sub.ch <- ev:
-		default:
-			// Drop oldest unread notification so the proxy gets the latest version.
-			select {
-			case <-sub.ch:
-			default:
-			}
-			select {
-			case sub.ch <- ev:
-			default:
-			}
+		sendSSEEvent(sub, ev)
+	}
+}
+
+// SendToProxy pushes a targeted SSE notification to a specific proxy ID.
+func (m *Manager) SendToProxy(proxyID, eventType string, version int64) {
+	ev := schemas.SyncStreamEvent{
+		Type:           eventType,
+		RulesetVersion: version,
+		TargetProxyID:  proxyID,
+		Timestamp:      time.Now().UTC(),
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, sub := range m.subscribers {
+		if sub.proxyID == proxyID {
+			sendSSEEvent(sub, ev)
 		}
 	}
 }
@@ -141,11 +203,9 @@ func (m *Manager) ConnectedProxies() int {
 
 func (m *Manager) countConnectedLocked(now time.Time) int {
 	seen := make(map[string]struct{})
-	for pid, ts := range m.proxies {
-		if now.Sub(ts) <= proxyHeartbeatTTL {
+	for pid, st := range m.proxies {
+		if now.Sub(st.lastSeen) <= proxyHeartbeatTTL {
 			seen[pid] = struct{}{}
-		} else {
-			delete(m.proxies, pid)
 		}
 	}
 	for _, sub := range m.subscribers {
@@ -156,6 +216,199 @@ func (m *Manager) countConnectedLocked(now time.Time) int {
 		}
 	}
 	return len(seen)
+}
+
+func (m *Manager) hasActiveSSELocked(proxyID string) bool {
+	for _, sub := range m.subscribers {
+		if sub.proxyID == proxyID {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) toProxyInfoLocked(st *proxyState, latestVer int64, now time.Time) schemas.ProxyInfo {
+	sseConnected := m.hasActiveSSELocked(st.proxyID)
+	online := sseConnected || now.Sub(st.lastSeen) <= proxyHeartbeatTTL
+	status := schemas.ProxyStatusOffline
+	if online {
+		status = schemas.ProxyStatusOnline
+	}
+	services := append([]string(nil), st.serviceIDs...)
+	var startedCopy *time.Time
+	if st.startedAt != nil {
+		t := *st.startedAt
+		startedCopy = &t
+	}
+	return schemas.ProxyInfo{
+		ProxyID:               st.proxyID,
+		Status:                status,
+		SSEConnected:          sseConnected,
+		SyncMode:              st.syncMode,
+		ListenAddr:            st.listenAddr,
+		AdminAddr:             st.adminAddr,
+		ServiceIDs:            services,
+		CurrentRulesetVersion: st.currentRulesetVersion,
+		LatestRulesetVersion:  latestVer,
+		InSync:                st.currentRulesetVersion == latestVer,
+		CachingDisabled:       st.cachingDisabled,
+		FlushEpoch:            st.flushEpoch,
+		LastFlushEpoch:        st.lastFlushEpoch,
+		CacheL1Bytes:          st.cacheL1Bytes,
+		CacheL1MaxBytes:       st.cacheL1MaxBytes,
+		CacheL1Items:          st.cacheL1Items,
+		CacheL2Enabled:        st.cacheL2Enabled,
+		StartedAt:             startedCopy,
+		FirstSeen:             st.firstSeen,
+		LastSeen:              st.lastSeen,
+		SyncCount:             st.syncCount,
+	}
+}
+
+// ListProxies returns all known connected and recently seen proxies with live metadata and control state.
+func (m *Manager) ListProxies(ctx context.Context) (*schemas.ListProxiesResponse, error) {
+	latestVer, err := m.repo.GetRulesetVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+
+	m.mu.Lock()
+	out := make([]schemas.ProxyInfo, 0, len(m.proxies))
+	for _, st := range m.proxies {
+		out = append(out, m.toProxyInfoLocked(st, latestVer, now))
+	}
+	m.mu.Unlock()
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Status != out[j].Status {
+			return out[i].Status == schemas.ProxyStatusOnline
+		}
+		return out[i].ProxyID < out[j].ProxyID
+	})
+
+	return &schemas.ListProxiesResponse{
+		LatestRulesetVersion: latestVer,
+		Proxies:              out,
+	}, nil
+}
+
+// UpdateProxy updates operator-controlled runtime settings (such as caching bypass) on a single proxy.
+func (m *Manager) UpdateProxy(ctx context.Context, proxyID string, req schemas.UpdateProxyRequest) (*schemas.ProxyInfo, error) {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return nil, fmt.Errorf("%w: proxy_id is required", ErrValidation)
+	}
+	latestVer, err := m.repo.GetRulesetVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+
+	m.mu.Lock()
+	st, ok := m.proxies[proxyID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("proxy %q: %w", proxyID, store.ErrNotFound)
+	}
+	if req.CachingDisabled != nil {
+		st.cachingDisabled = *req.CachingDisabled
+	}
+	info := m.toProxyInfoLocked(st, latestVer, now)
+	m.mu.Unlock()
+
+	m.SendToProxy(proxyID, "proxy_config_updated", latestVer)
+	return &info, nil
+}
+
+// FlushProxyCache triggers an immediate local cache flush on a specific proxy.
+func (m *Manager) FlushProxyCache(ctx context.Context, proxyID string) (*schemas.ProxyActionResponse, error) {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return nil, fmt.Errorf("%w: proxy_id is required", ErrValidation)
+	}
+	latestVer, err := m.repo.GetRulesetVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	st, ok := m.proxies[proxyID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("proxy %q: %w", proxyID, store.ErrNotFound)
+	}
+	st.flushEpoch++
+	epoch := st.flushEpoch
+	disabled := st.cachingDisabled
+	m.mu.Unlock()
+
+	m.SendToProxy(proxyID, "flush_cache", latestVer)
+	return &schemas.ProxyActionResponse{
+		ProxyID:         proxyID,
+		Action:          "flush_cache",
+		FlushEpoch:      epoch,
+		CachingDisabled: disabled,
+		RulesetVersion:  latestVer,
+	}, nil
+}
+
+// ResyncProxy forces a full ruleset and service route reload on a specific proxy.
+func (m *Manager) ResyncProxy(ctx context.Context, proxyID string) (*schemas.ProxyActionResponse, error) {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return nil, fmt.Errorf("%w: proxy_id is required", ErrValidation)
+	}
+	latestVer, err := m.repo.GetRulesetVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	st, ok := m.proxies[proxyID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("proxy %q: %w", proxyID, store.ErrNotFound)
+	}
+	st.forceResync = true
+	epoch := st.flushEpoch
+	disabled := st.cachingDisabled
+	m.mu.Unlock()
+
+	m.SendToProxy(proxyID, "resync", latestVer)
+	return &schemas.ProxyActionResponse{
+		ProxyID:         proxyID,
+		Action:          "resync",
+		FlushEpoch:      epoch,
+		CachingDisabled: disabled,
+		RulesetVersion:  latestVer,
+	}, nil
+}
+
+// RemoveProxy removes a proxy from the in-memory registry and closes any active SSE stream for it.
+func (m *Manager) RemoveProxy(_ context.Context, proxyID string) error {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return fmt.Errorf("%w: proxy_id is required", ErrValidation)
+	}
+
+	m.mu.Lock()
+	if _, ok := m.proxies[proxyID]; !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("proxy %q: %w", proxyID, store.ErrNotFound)
+	}
+	delete(m.proxies, proxyID)
+	for id, sub := range m.subscribers {
+		if sub.proxyID == proxyID {
+			delete(m.subscribers, id)
+			close(sub.ch)
+		}
+	}
+	active := m.countConnectedLocked(time.Now().UTC())
+	m.mu.Unlock()
+
+	metrics.ConnectedProxies.Set(float64(active))
+	return nil
 }
 
 // --- Services ---
@@ -798,9 +1051,47 @@ func (m *Manager) PauseAllRules(ctx context.Context, req schemas.PauseAllRulesRe
 func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) (*schemas.SyncResponse, error) {
 	now := time.Now().UTC()
 
+	var cachingDisabled bool
+	var flushEpoch int64
+	var forceResync bool
+
 	if req.ProxyID != "" {
 		m.mu.Lock()
-		m.proxies[req.ProxyID] = now
+		st := m.getOrCreateProxyLocked(req.ProxyID, now)
+		st.lastSeen = now
+		st.syncCount++
+		st.currentRulesetVersion = req.CurrentRulesetVersion
+		if len(req.ServiceIDs) > 0 {
+			st.serviceIDs = append([]string(nil), req.ServiceIDs...)
+		}
+		if req.ListenAddr != "" {
+			st.listenAddr = req.ListenAddr
+		}
+		if req.AdminAddr != "" {
+			st.adminAddr = req.AdminAddr
+		}
+		if req.SyncMode != "" {
+			st.syncMode = req.SyncMode
+		}
+		st.cacheL1Bytes = req.CacheL1Bytes
+		if req.CacheL1MaxBytes > 0 {
+			st.cacheL1MaxBytes = req.CacheL1MaxBytes
+		}
+		st.cacheL1Items = req.CacheL1Items
+		st.cacheL2Enabled = req.CacheL2Enabled
+		if req.LastFlushEpoch > st.lastFlushEpoch {
+			st.lastFlushEpoch = req.LastFlushEpoch
+		}
+		if req.StartedAt != nil {
+			t := *req.StartedAt
+			st.startedAt = &t
+		}
+
+		cachingDisabled = st.cachingDisabled
+		flushEpoch = st.flushEpoch
+		forceResync = st.forceResync
+		st.forceResync = false
+
 		active := m.countConnectedLocked(now)
 		m.mu.Unlock()
 		metrics.ConnectedProxies.Set(float64(active))
@@ -825,10 +1116,13 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 		return nil, err
 	}
 
+	changed := req.CurrentRulesetVersion != ver || forceResync
 	resp := &schemas.SyncResponse{
-		RulesetVersion: ver,
-		Changed:        req.CurrentRulesetVersion != ver,
-		ServerTime:     now,
+		RulesetVersion:  ver,
+		Changed:         changed,
+		CachingDisabled: cachingDisabled,
+		FlushEpoch:      flushEpoch,
+		ServerTime:      now,
 	}
 	if resp.Changed {
 		allRules, err := m.repo.ListRules(ctx, "", "")

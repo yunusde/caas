@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"caas-proxy/cache"
@@ -59,6 +60,17 @@ type Proxy struct {
 	nowFn            func() time.Time
 	sfGroup          singleflight.Group
 	ongoingRefreshes sync.Map
+	cachingDisabled  atomic.Bool
+}
+
+// SetCachingDisabled toggles proxy-wide caching bypass (pass-through mode) controlled by caas-cp.
+func (p *Proxy) SetCachingDisabled(disabled bool) {
+	p.cachingDisabled.Store(disabled)
+}
+
+// IsCachingDisabled reports whether caching is currently bypassed on this proxy instance.
+func (p *Proxy) IsCachingDisabled() bool {
+	return p.cachingDisabled.Load()
 }
 
 func NewProxy(opts Options) *Proxy {
@@ -137,6 +149,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Prevent loops and double-counting for internal refresh/canary requests.
 	if r.Header.Get(schemas.InternalHeader) != "" {
 		p.handlePassthrough(w, r, target, reqBody, traceID, "internal", "bypass", "internal", start)
+		return
+	}
+
+	// Operator-controlled per-proxy bypass mode: forward directly to upstream without cache reads/writes.
+	if p.IsCachingDisabled() {
+		p.handlePassthrough(w, r, target, reqBody, traceID, "bypass", "proxy-bypass", "proxy-bypass", start)
 		return
 	}
 

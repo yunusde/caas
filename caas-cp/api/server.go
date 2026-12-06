@@ -69,6 +69,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/overview", s.handleOverview)
 
+	s.mux.HandleFunc("GET /api/v1/proxies", s.handleListProxies)
+	s.mux.HandleFunc("PATCH /api/v1/proxies/{id}", s.handleUpdateProxy)
+	s.mux.HandleFunc("POST /api/v1/proxies/{id}/flush", s.handleFlushProxyCache)
+	s.mux.HandleFunc("POST /api/v1/proxies/{id}/resync", s.handleResyncProxy)
+	s.mux.HandleFunc("DELETE /api/v1/proxies/{id}", s.handleRemoveProxy)
+
 	s.mux.HandleFunc("GET /api/v1/services", s.handleListServices)
 	s.mux.HandleFunc("POST /api/v1/services", s.handleCreateService)
 
@@ -212,6 +218,59 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ov)
+}
+
+func (s *Server) handleListProxies(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.lifecycle.ListProxies(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req schemas.UpdateProxyRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	info, err := s.lifecycle.UpdateProxy(r.Context(), id, req)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleFlushProxyCache(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, err := s.lifecycle.FlushProxyCache(r.Context(), id)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleResyncProxy(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, err := s.lifecycle.ResyncProxy(r.Context(), id)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRemoveProxy(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.lifecycle.RemoveProxy(r.Context(), id); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {

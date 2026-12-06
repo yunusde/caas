@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"caas-proxy/cache"
 	"caas-proxy/router"
 	"caas-proxy/telemetry"
 	"caas-shared/rules"
@@ -32,30 +33,43 @@ type Client struct {
 	cpURL        string
 	proxyID      string
 	syncMode     string
+	listenAddr   string
+	adminAddr    string
 	pollInterval time.Duration
 	backupPath   string
+	startedAt    time.Time
 
-	matcher   *rules.Matcher
-	router    *router.Router
-	tracker   *telemetry.Tracker
-	httpCli   *http.Client
-	streamCli *http.Client
+	cache             *cache.Cache
+	matcher           *rules.Matcher
+	router            *router.Router
+	tracker           *telemetry.Tracker
+	onCachingDisabled func(bool)
+	onFlushCache      func(context.Context) error
+	httpCli           *http.Client
+	streamCli         *http.Client
 
-	syncMu         sync.Mutex // serializes SyncOnce / snapshot applications across poll and SSE loops
-	mu             sync.Mutex // guards currentVersion
-	currentVersion int64
-	wg             sync.WaitGroup
+	syncMu          sync.Mutex // serializes SyncOnce / snapshot applications across poll and SSE loops
+	mu              sync.Mutex // guards currentVersion, cachingDisabled, lastFlushEpoch
+	currentVersion  int64
+	cachingDisabled bool
+	lastFlushEpoch  int64
+	wg              sync.WaitGroup
 }
 
 type Options struct {
-	CPURL        string
-	ProxyID      string
-	SyncMode     string
-	PollInterval time.Duration
-	BackupPath   string
-	Matcher      *rules.Matcher
-	Router       *router.Router
-	Tracker      *telemetry.Tracker
+	CPURL             string
+	ProxyID           string
+	SyncMode          string
+	ListenAddr        string
+	AdminAddr         string
+	PollInterval      time.Duration
+	BackupPath        string
+	Cache             *cache.Cache
+	Matcher           *rules.Matcher
+	Router            *router.Router
+	Tracker           *telemetry.Tracker
+	OnCachingDisabled func(bool)
+	OnFlushCache      func(context.Context) error
 }
 
 func NewClient(opts Options) *Client {
@@ -66,16 +80,22 @@ func NewClient(opts Options) *Client {
 		opts.SyncMode = "sse"
 	}
 	return &Client{
-		cpURL:        strings.TrimRight(opts.CPURL, "/"),
-		proxyID:      opts.ProxyID,
-		syncMode:     opts.SyncMode,
-		pollInterval: opts.PollInterval,
-		backupPath:   opts.BackupPath,
-		matcher:      opts.Matcher,
-		router:       opts.Router,
-		tracker:      opts.Tracker,
-		httpCli:      &http.Client{Timeout: 8 * time.Second},
-		streamCli:    &http.Client{}, // no overall timeout for persistent SSE stream
+		cpURL:             strings.TrimRight(opts.CPURL, "/"),
+		proxyID:           opts.ProxyID,
+		syncMode:          opts.SyncMode,
+		listenAddr:        opts.ListenAddr,
+		adminAddr:         opts.AdminAddr,
+		pollInterval:      opts.PollInterval,
+		backupPath:        opts.BackupPath,
+		startedAt:         time.Now().UTC(),
+		cache:             opts.Cache,
+		matcher:           opts.Matcher,
+		router:            opts.Router,
+		tracker:           opts.Tracker,
+		onCachingDisabled: opts.OnCachingDisabled,
+		onFlushCache:      opts.OnFlushCache,
+		httpCli:           &http.Client{Timeout: 8 * time.Second},
+		streamCli:         &http.Client{}, // no overall timeout for persistent SSE stream
 	}
 }
 
@@ -153,11 +173,29 @@ func (c *Client) SyncOnce(ctx context.Context) {
 		serviceIDs = c.router.ServiceIDs()
 	}
 
+	c.mu.Lock()
+	cachingDisabled := c.cachingDisabled
+	lastFlushEpoch := c.lastFlushEpoch
+	c.mu.Unlock()
+
+	startedAt := c.startedAt
 	reqBody := schemas.SyncRequest{
 		ProxyID:               c.proxyID,
 		ServiceIDs:            serviceIDs,
 		CurrentRulesetVersion: ver,
 		TelemetryDeltas:       deltas,
+		ListenAddr:            c.listenAddr,
+		AdminAddr:             c.adminAddr,
+		SyncMode:              c.syncMode,
+		CachingDisabled:       cachingDisabled,
+		LastFlushEpoch:        lastFlushEpoch,
+		StartedAt:             &startedAt,
+	}
+	if c.cache != nil {
+		reqBody.CacheL1Bytes = c.cache.CurrentBytes()
+		reqBody.CacheL1MaxBytes = c.cache.MaxBytes()
+		reqBody.CacheL1Items = c.cache.Len()
+		reqBody.CacheL2Enabled = c.cache.HasL2()
 	}
 	raw, err := json.Marshal(reqBody)
 	if err != nil {
@@ -195,6 +233,38 @@ func (c *Client) SyncOnce(ctx context.Context) {
 
 	if syncResp.Changed {
 		c.applySnapshotLocked(syncResp.RulesetVersion, syncResp.Rules, syncResp.Services)
+	}
+
+	// Apply per-proxy caching bypass directive.
+	c.mu.Lock()
+	prevDisabled := c.cachingDisabled
+	c.cachingDisabled = syncResp.CachingDisabled
+	prevFlushEpoch := c.lastFlushEpoch
+	c.mu.Unlock()
+
+	if syncResp.CachingDisabled != prevDisabled {
+		log.Printf("[SYNC] proxy caching bypass updated: caching_disabled=%v", syncResp.CachingDisabled)
+	}
+	if c.onCachingDisabled != nil {
+		c.onCachingDisabled(syncResp.CachingDisabled)
+	}
+
+	// Execute remote cache flush if CP bumped this proxy's flush_epoch.
+	if syncResp.FlushEpoch > prevFlushEpoch {
+		var flushErr error
+		if c.onFlushCache != nil {
+			flushErr = c.onFlushCache(ctx)
+		} else if c.cache != nil {
+			flushErr = c.cache.Flush(ctx)
+		}
+		if flushErr != nil {
+			log.Printf("[SYNC] remote cache flush (epoch %d) failed: %v", syncResp.FlushEpoch, flushErr)
+		} else {
+			c.mu.Lock()
+			c.lastFlushEpoch = syncResp.FlushEpoch
+			c.mu.Unlock()
+			log.Printf("[SYNC] executed remote cache flush (epoch %d)", syncResp.FlushEpoch)
+		}
 	}
 }
 
@@ -263,8 +333,9 @@ func (c *Client) listenSSE(ctx context.Context) (bool, error) {
 
 		var ev schemas.SyncStreamEvent
 		if err := json.Unmarshal([]byte(payload), &ev); err == nil {
-			// Skip redundant sync if we already applied this version (unless it's a purge event).
-			if ev.RulesetVersion > 0 && ev.RulesetVersion <= c.CurrentVersion() && ev.Type != "purge" {
+			// Skip redundant sync if we already applied this version, unless it is a purge or targeted proxy action.
+			isAlwaysSync := ev.Type == "purge" || ev.Type == "resync" || ev.Type == "flush_cache" || ev.Type == "proxy_config_updated"
+			if ev.RulesetVersion > 0 && ev.RulesetVersion <= c.CurrentVersion() && !isAlwaysSync {
 				continue
 			}
 		}

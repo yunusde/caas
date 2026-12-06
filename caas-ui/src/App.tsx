@@ -12,6 +12,7 @@ import {
   Play,
   Radio,
   RefreshCw,
+  Server,
   ShieldAlert,
   Sparkles,
   Sun,
@@ -23,6 +24,7 @@ import type {
   CircuitBreakerEvent,
   EndpointProfile,
   OverviewStats,
+  ProxyInfo,
   RuleWithStats,
   RulesetHistoryEntry,
   ServiceRoute,
@@ -37,6 +39,7 @@ import { usePolling } from './hooks/usePolling';
 import { EndpointsPage } from './pages/EndpointsPage';
 import { LiveRulesPage } from './pages/LiveRulesPage';
 import { OverviewPage, type NavTab, type OverviewTrendPoint } from './pages/OverviewPage';
+import { ProxiesPage } from './pages/ProxiesPage';
 import { RulesetHistoryPage } from './pages/RulesetHistoryPage';
 import { ShadowPage } from './pages/ShadowPage';
 import { SuggestionsPage } from './pages/SuggestionsPage';
@@ -51,6 +54,7 @@ export interface EndpointLookup {
 
 interface DashboardSnapshot {
   overview: OverviewStats;
+  proxies: ProxyInfo[];
   services: ServiceRoute[];
   endpoints: EndpointProfile[];
   suggestions: Suggestion[];
@@ -71,18 +75,21 @@ function DashboardShell() {
   const [focusAlertsToken, setFocusAlertsToken] = useState(0);
 
   const fetchSnapshot = useCallback(async (): Promise<DashboardSnapshot> => {
-    const [overview, services, endpoints, suggestions, rulesRes, breakerEvents, historyRes] = await Promise.all([
-      api.getOverview(),
-      api.getServices(),
-      api.getEndpoints(),
-      api.getSuggestions(),
-      api.getRules(),
-      api.getBreakerEvents(),
-      api.getRulesetHistory({ limit: 150 }),
-    ]);
+    const [overview, proxiesRes, services, endpoints, suggestions, rulesRes, breakerEvents, historyRes] =
+      await Promise.all([
+        api.getOverview(),
+        api.getProxies(),
+        api.getServices(),
+        api.getEndpoints(),
+        api.getSuggestions(),
+        api.getRules(),
+        api.getBreakerEvents(),
+        api.getRulesetHistory({ limit: 150 }),
+      ]);
 
     return {
       overview,
+      proxies: proxiesRes.proxies,
       services,
       endpoints,
       suggestions,
@@ -119,6 +126,7 @@ function DashboardShell() {
   }, [data?.overview, lastUpdated]);
 
   const overview = data?.overview ?? null;
+  const proxies = data?.proxies ?? [];
   const services = data?.services ?? [];
   const endpoints = data?.endpoints ?? [];
   const suggestions = data?.suggestions ?? [];
@@ -191,6 +199,13 @@ function DashboardShell() {
     { id: 'shadow', label: 'Shadow Validation', icon: FlaskConical, badge: shadowCount, badgeTone: 'indigo' },
     { id: 'live', label: 'Live Rules', icon: Radio, badge: liveCount, badgeTone: 'emerald' },
     { id: 'endpoints', label: 'Endpoints Explorer', icon: Compass, badge: endpoints.length, badgeTone: 'slate' },
+    {
+      id: 'proxies',
+      label: 'Connected Proxies',
+      icon: Server,
+      badge: overview?.connected_proxies ?? proxies.filter((p) => p.status === 'online').length,
+      badgeTone: 'emerald',
+    },
     { id: 'history', label: 'Ruleset History', icon: History, badge: rulesetHistory.length, badgeTone: 'slate' },
   ];
 
@@ -296,12 +311,17 @@ function DashboardShell() {
             </span>
             <span className="font-mono font-semibold text-slate-900 dark:text-slate-200">v{rulesetVersion}</span>
           </button>
-          <div className="mt-1.5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setActiveTab('proxies')}
+            className="mt-1.5 flex w-full items-center justify-between rounded-md py-0.5 text-left transition hover:text-emerald-600 dark:hover:text-emerald-300"
+            title="Manage Connected Proxies"
+          >
             <span>Connected Proxies</span>
             <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300">
               {overview?.connected_proxies ?? 0}
             </span>
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -503,6 +523,15 @@ function DashboardShell() {
               endpoints={endpoints}
               loading={loading}
               onInspectEndpoint={handleInspectEndpoint}
+            />
+          )}
+
+          {activeTab === 'proxies' && (
+            <ProxiesPage
+              proxies={proxies}
+              rulesetVersion={rulesetVersion}
+              loading={loading}
+              onRefresh={refresh}
             />
           )}
 

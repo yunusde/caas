@@ -51,7 +51,7 @@ import {
   formatTimeSaved,
 } from '../utils/format';
 
-export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'history';
+export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'proxies' | 'history';
 
 export interface OverviewTrendPoint {
   time: string;
@@ -515,7 +515,7 @@ export function OverviewPage({
           subtext={`${stats.services_count} services · ${stats.discovered_endpoints} endpoints`}
           icon={Server}
           accent="cyan"
-          onClick={() => onNavigate('endpoints')}
+          onClick={() => onNavigate('proxies')}
         />
       </div>
 

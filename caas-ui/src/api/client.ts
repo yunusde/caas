@@ -10,6 +10,7 @@ import type {
   HealthResponse,
   ListBreakerEventsResponse,
   ListEndpointsResponse,
+  ListProxiesResponse,
   ListRulesResponse,
   ListRulesetHistoryResponse,
   ListServicesResponse,
@@ -17,6 +18,8 @@ import type {
   OverviewStats,
   PauseAllRulesRequest,
   PauseAllRulesResponse,
+  ProxyActionResponse,
+  ProxyInfo,
   PurgeRuleResponse,
   RollbackRuleRequest,
   RulePhase,
@@ -26,6 +29,7 @@ import type {
   ShadowSuggestionRequest,
   Suggestion,
   SuggestionStatus,
+  UpdateProxyRequest,
   UpdateRuleRequest,
 } from './types';
 
@@ -144,6 +148,42 @@ export const api = {
       },
       recent_breaker_events: data.recent_breaker_events ?? [],
     };
+  },
+
+  async getProxies(): Promise<ListProxiesResponse> {
+    const data = await request<ListProxiesResponse>('/api/v1/proxies');
+    return {
+      latest_ruleset_version: data.latest_ruleset_version ?? 0,
+      proxies: (data.proxies ?? []).map((p) => ({
+        ...p,
+        service_ids: p.service_ids ?? [],
+      })),
+    };
+  },
+
+  updateProxy(id: string, body: UpdateProxyRequest): Promise<ProxyInfo> {
+    return request<ProxyInfo>(`/api/v1/proxies/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  flushProxyCache(id: string): Promise<ProxyActionResponse> {
+    return request<ProxyActionResponse>(`/api/v1/proxies/${encodeURIComponent(id)}/flush`, {
+      method: 'POST',
+    });
+  },
+
+  resyncProxy(id: string): Promise<ProxyActionResponse> {
+    return request<ProxyActionResponse>(`/api/v1/proxies/${encodeURIComponent(id)}/resync`, {
+      method: 'POST',
+    });
+  },
+
+  removeProxy(id: string): Promise<void> {
+    return request<void>(`/api/v1/proxies/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 
   async getServices(): Promise<ServiceRoute[]> {

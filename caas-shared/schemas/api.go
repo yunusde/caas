@@ -185,7 +185,28 @@ type ListRulesetHistoryResponse struct {
 
 // SyncStreamEvent is sent as JSON on SSE `data:` lines from /api/v1/proxy/sync/stream.
 type SyncStreamEvent struct {
-	Type           string    `json:"type"` // ruleset_updated | purge
+	Type           string    `json:"type"` // ruleset_updated | purge | resync | flush_cache | proxy_config_updated
 	RulesetVersion int64     `json:"ruleset_version"`
+	TargetProxyID  string    `json:"target_proxy_id,omitempty"`
 	Timestamp      time.Time `json:"timestamp"`
+}
+
+// ListProxiesResponse wraps all known connected and recently seen proxies.
+type ListProxiesResponse struct {
+	LatestRulesetVersion int64       `json:"latest_ruleset_version"`
+	Proxies              []ProxyInfo `json:"proxies"`
+}
+
+// UpdateProxyRequest updates operator-controlled runtime settings for a single proxy instance.
+type UpdateProxyRequest struct {
+	CachingDisabled *bool `json:"caching_disabled,omitempty"`
+}
+
+// ProxyActionResponse confirms a management action triggered on a proxy instance.
+type ProxyActionResponse struct {
+	ProxyID         string `json:"proxy_id"`
+	Action          string `json:"action"`
+	FlushEpoch      int64  `json:"flush_epoch"`
+	CachingDisabled bool   `json:"caching_disabled"`
+	RulesetVersion  int64  `json:"ruleset_version"`
 }

@@ -357,3 +357,46 @@ export interface ListRulesetHistoryResponse {
   current_ruleset_version: number;
   entries: RulesetHistoryEntry[];
 }
+
+export type ProxyStatus = 'online' | 'offline';
+
+export interface ProxyInfo {
+  proxy_id: string;
+  status: ProxyStatus;
+  sse_connected: boolean;
+  sync_mode?: string;
+  listen_addr?: string;
+  admin_addr?: string;
+  service_ids?: string[];
+  current_ruleset_version: number;
+  latest_ruleset_version: number;
+  in_sync: boolean;
+  caching_disabled: boolean;
+  flush_epoch: number;
+  last_flush_epoch: number;
+  cache_l1_bytes: number;
+  cache_l1_max_bytes: number;
+  cache_l1_items: number;
+  cache_l2_enabled: boolean;
+  started_at?: string;
+  first_seen: string;
+  last_seen: string;
+  sync_count: number;
+}
+
+export interface ListProxiesResponse {
+  latest_ruleset_version: number;
+  proxies: ProxyInfo[];
+}
+
+export interface UpdateProxyRequest {
+  caching_disabled?: boolean;
+}
+
+export interface ProxyActionResponse {
+  proxy_id: string;
+  action: string;
+  flush_epoch: number;
+  caching_disabled: boolean;
+  ruleset_version: number;
+}

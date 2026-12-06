@@ -1,0 +1,641 @@
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  CheckCircle2,
+  Clock,
+  Database,
+  Eraser,
+  HardDrive,
+  Loader2,
+  PauseCircle,
+  PlayCircle,
+  Radio,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldAlert,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { api } from '../api/client';
+import type { ProxyInfo } from '../api/types';
+import { ServiceBadge } from '../components/Badges';
+import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useToast } from '../context/ToastContext';
+import { formatBytes, formatDuration, formatNumber, formatRelativeTime } from '../utils/format';
+
+interface ProxiesPageProps {
+  proxies: ProxyInfo[];
+  rulesetVersion: number;
+  loading: boolean;
+  onRefresh: () => Promise<void>;
+}
+
+type ProxyFilter = 'all' | 'online' | 'offline' | 'bypassed' | 'out_of_sync';
+
+function formatUptime(startedAt?: string): string {
+  if (!startedAt) return '—';
+  const ts = new Date(startedAt).getTime();
+  if (Number.isNaN(ts)) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  return formatDuration(diffSec);
+}
+
+export function ProxiesPage({ proxies, rulesetVersion, loading, onRefresh }: ProxiesPageProps) {
+  const { notify } = useToast();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ProxyFilter>('all');
+  const [busyAction, setBusyAction] = useState<Record<string, string>>({});
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+
+  const summary = useMemo(() => {
+    let online = 0;
+    let sseConnected = 0;
+    let inSyncOnline = 0;
+    let bypassed = 0;
+    let totalL1Bytes = 0;
+    let totalL1Items = 0;
+
+    for (const p of proxies) {
+      if (p.status === 'online') {
+        online++;
+        if (p.in_sync) inSyncOnline++;
+      }
+      if (p.sse_connected) sseConnected++;
+      if (p.caching_disabled) bypassed++;
+      totalL1Bytes += p.cache_l1_bytes ?? 0;
+      totalL1Items += p.cache_l1_items ?? 0;
+    }
+
+    return { online, sseConnected, inSyncOnline, bypassed, totalL1Bytes, totalL1Items };
+  }, [proxies]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return proxies.filter((p) => {
+      if (statusFilter === 'online' && p.status !== 'online') return false;
+      if (statusFilter === 'offline' && p.status !== 'offline') return false;
+      if (statusFilter === 'bypassed' && !p.caching_disabled) return false;
+      if (statusFilter === 'out_of_sync' && p.in_sync) return false;
+
+      if (!q) return true;
+      return (
+        p.proxy_id.toLowerCase().includes(q) ||
+        (p.listen_addr ?? '').toLowerCase().includes(q) ||
+        (p.admin_addr ?? '').toLowerCase().includes(q) ||
+        (p.service_ids ?? []).some((s) => s.toLowerCase().includes(q))
+      );
+    });
+  }, [proxies, search, statusFilter]);
+
+  const setProxyBusy = (proxyID: string, action: string | null) => {
+    setBusyAction((prev) => {
+      const next = { ...prev };
+      if (action === null) {
+        delete next[proxyID];
+      } else {
+        next[proxyID] = action;
+      }
+      return next;
+    });
+  };
+
+  const handleToggleBypass = async (proxy: ProxyInfo) => {
+    const nextDisabled = !proxy.caching_disabled;
+    setProxyBusy(proxy.proxy_id, 'bypass');
+    try {
+      await api.updateProxy(proxy.proxy_id, { caching_disabled: nextDisabled });
+      notify(
+        nextDisabled ? 'info' : 'success',
+        nextDisabled ? 'Proxy caching paused (bypass mode)' : 'Proxy caching resumed',
+        `${proxy.proxy_id} ${
+          nextDisabled
+            ? 'will forward all requests directly to upstream.'
+            : 'will resume serving active cache rules.'
+        }`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to update proxy caching mode', err instanceof Error ? err.message : undefined);
+    } finally {
+      setProxyBusy(proxy.proxy_id, null);
+    }
+  };
+
+  const handleFlushCache = async (proxy: ProxyInfo) => {
+    setProxyBusy(proxy.proxy_id, 'flush');
+    try {
+      const res = await api.flushProxyCache(proxy.proxy_id);
+      notify(
+        'success',
+        'Cache flush dispatched',
+        `${proxy.proxy_id} flush epoch bumped to #${res.flush_epoch}.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to flush proxy cache', err instanceof Error ? err.message : undefined);
+    } finally {
+      setProxyBusy(proxy.proxy_id, null);
+    }
+  };
+
+  const handleResync = async (proxy: ProxyInfo) => {
+    setProxyBusy(proxy.proxy_id, 'resync');
+    try {
+      const res = await api.resyncProxy(proxy.proxy_id);
+      notify(
+        'success',
+        'Force resync dispatched',
+        `${proxy.proxy_id} triggered to reload ruleset v${res.ruleset_version}.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to resync proxy', err instanceof Error ? err.message : undefined);
+    } finally {
+      setProxyBusy(proxy.proxy_id, null);
+    }
+  };
+
+  const handleRemove = async (proxy: ProxyInfo) => {
+    setProxyBusy(proxy.proxy_id, 'remove');
+    try {
+      await api.removeProxy(proxy.proxy_id);
+      setConfirmRemoveId(null);
+      notify(
+        'info',
+        'Proxy removed',
+        proxy.status === 'online'
+          ? `${proxy.proxy_id} was disconnected from the registry. If still running, it will re-register on its next heartbeat.`
+          : `${proxy.proxy_id} was removed from the proxy registry.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to remove proxy', err instanceof Error ? err.message : undefined);
+    } finally {
+      setProxyBusy(proxy.proxy_id, null);
+    }
+  };
+
+  if (loading && proxies.length === 0) {
+    return <LoadingPanel label="Loading connected proxies..." />;
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Connected Proxies"
+        subtitle="Inspect live caas-proxy instances, verify ruleset sync convergence, flush local caches, or toggle per-proxy bypass mode."
+        actions={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-surface-900 px-3 py-1 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+            <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+            Target Ruleset v{rulesetVersion}
+          </span>
+        }
+      />
+
+      {/* Summary KPI Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Online Proxies</span>
+            <Server className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {summary.online}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              / {proxies.length} registered
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            {summary.sseConnected} streaming live SSE updates
+          </p>
+        </div>
+
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Ruleset Convergence</span>
+            <CheckCircle2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {summary.inSyncOnline}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              / {summary.online} online in sync
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Control Plane at v{rulesetVersion}
+          </p>
+        </div>
+
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Bypass Mode</span>
+            <ShieldAlert
+              className={`h-4 w-4 ${
+                summary.bypassed > 0
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-slate-400 dark:text-slate-500'
+              }`}
+            />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {summary.bypassed}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {summary.bypassed === 1 ? 'proxy' : 'proxies'} paused
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            {summary.bypassed > 0
+              ? 'Bypassed nodes pass traffic directly to upstream'
+              : 'All proxies actively evaluating cache rules'}
+          </p>
+        </div>
+
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Total L1 Cache Footprint</span>
+            <HardDrive className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {formatBytes(summary.totalL1Bytes)}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            {formatNumber(summary.totalL1Items)} cached responses across fleet
+          </p>
+        </div>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="card flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by proxy ID, address, or service..."
+            className="w-full rounded-lg border border-slate-200 bg-surface-950 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: `All (${proxies.length})` },
+              { id: 'online', label: `Online (${summary.online})` },
+              { id: 'offline', label: `Offline (${proxies.length - summary.online})` },
+              { id: 'bypassed', label: `Bypassed (${summary.bypassed})` },
+              { id: 'out_of_sync', label: 'Out of Sync' },
+            ] as { id: ProxyFilter; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                statusFilter === tab.id
+                  ? 'bg-sky-100 text-sky-900 ring-1 ring-sky-300 dark:bg-sky-500/20 dark:text-sky-200 dark:ring-sky-500/40'
+                  : 'bg-surface-850 text-slate-600 hover:bg-slate-200/70 dark:bg-surface-950 dark:text-slate-400 dark:hover:bg-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Proxy Cards */}
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={Server}
+          title={proxies.length === 0 ? 'No proxies connected yet' : 'No proxies match your filter'}
+          description={
+            proxies.length === 0
+              ? 'Start a caas-proxy instance pointed at this Control Plane URL. It will appear here automatically on its first heartbeat or SSE stream connection.'
+              : 'Try clearing the search query or switching the status filter.'
+          }
+          action={
+            proxies.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                }}
+                className="btn-secondary"
+              >
+                Reset filters
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((proxy) => {
+            const busy = busyAction[proxy.proxy_id];
+            const isOnline = proxy.status === 'online';
+            const flushPending = proxy.flush_epoch > proxy.last_flush_epoch;
+            const l1Pct =
+              proxy.cache_l1_max_bytes > 0
+                ? Math.min(100, (proxy.cache_l1_bytes / proxy.cache_l1_max_bytes) * 100)
+                : 0;
+            const confirmingRemove = confirmRemoveId === proxy.proxy_id;
+
+            return (
+              <div
+                key={proxy.proxy_id}
+                className={`card p-4 transition ${
+                  proxy.caching_disabled
+                    ? 'border-amber-300/80 dark:border-amber-500/40'
+                    : !isOnline
+                      ? 'opacity-80'
+                      : ''
+                }`}
+              >
+                {/* Top Header Row */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
+                        isOnline
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : 'border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      <Server className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {proxy.proxy_id}
+                        </h3>
+
+                        {/* Online / Offline Badge */}
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            isOnline
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          {isOnline ? 'Online' : 'Offline'}
+                        </span>
+
+                        {/* Caching Active vs Bypass Badge */}
+                        {proxy.caching_disabled ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
+                            <PauseCircle className="h-3 w-3" />
+                            Bypass Mode
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
+                            <Radio className="h-3 w-3" />
+                            Caching Active
+                          </span>
+                        )}
+
+                        {/* SSE vs Poll Badge */}
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            proxy.sse_connected
+                              ? 'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/35 dark:bg-cyan-500/15 dark:text-cyan-300'
+                              : 'border-slate-200 bg-surface-850 text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400'
+                          }`}
+                        >
+                          {proxy.sse_connected ? (
+                            <>
+                              <Wifi className="h-3 w-3" />
+                              SSE Push
+                            </>
+                          ) : (
+                            <>
+                              <WifiOff className="h-3 w-3" />
+                              {proxy.sync_mode ? `Sync: ${proxy.sync_mode}` : 'Polling'}
+                            </>
+                          )}
+                        </span>
+
+                        {/* Ruleset Sync Badge */}
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                            proxy.in_sync
+                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300'
+                          }`}
+                        >
+                          {proxy.in_sync
+                            ? `v${proxy.current_ruleset_version} · In Sync`
+                            : `v${proxy.current_ruleset_version} / v${proxy.latest_ruleset_version} · Behind`}
+                        </span>
+
+                        {flushPending && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300">
+                            <Eraser className="h-3 w-3" />
+                            Flush Pending (#{proxy.flush_epoch})
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" />
+                          Last seen {formatRelativeTime(proxy.last_seen)}
+                        </span>
+                        {proxy.started_at && (
+                          <span>Uptime {formatUptime(proxy.started_at)}</span>
+                        )}
+                        <span>{formatNumber(proxy.sync_count)} syncs</span>
+                        {proxy.flush_epoch > 0 && (
+                          <span>Flushes: {proxy.last_flush_epoch}/{proxy.flush_epoch}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Management Actions */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleToggleBypass(proxy)}
+                      className={
+                        proxy.caching_disabled
+                          ? 'btn-emerald !py-1.5 text-[11px]'
+                          : 'btn !py-1.5 text-[11px] border border-amber-300 bg-amber-50 font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25'
+                      }
+                      title={
+                        proxy.caching_disabled
+                          ? 'Resume cache evaluation on this proxy'
+                          : 'Pause caching on this proxy (forward all requests directly to upstream)'
+                      }
+                    >
+                      {busy === 'bypass' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : proxy.caching_disabled ? (
+                        <PlayCircle className="h-3.5 w-3.5" />
+                      ) : (
+                        <PauseCircle className="h-3.5 w-3.5" />
+                      )}
+                      {proxy.caching_disabled ? 'Resume Caching' : 'Bypass Caching'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleFlushCache(proxy)}
+                      className="btn-secondary !py-1.5 text-[11px]"
+                      title="Flush all L1/L2 cached entries on this proxy"
+                    >
+                      {busy === 'flush' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Eraser className="h-3.5 w-3.5" />
+                      )}
+                      Flush Cache
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleResync(proxy)}
+                      className="btn-secondary !py-1.5 text-[11px]"
+                      title="Force this proxy to immediately reload the latest ruleset and service routes"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${busy === 'resync' ? 'animate-spin' : ''}`} />
+                      Resync
+                    </button>
+
+                    {confirmingRemove ? (
+                      <div className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 dark:border-rose-500/40 dark:bg-rose-950/40">
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void handleRemove(proxy)}
+                          className="text-[11px] font-semibold text-rose-700 hover:underline dark:text-rose-300"
+                        >
+                          {busy === 'remove' ? 'Removing...' : 'Confirm'}
+                        </button>
+                        <span className="text-slate-400">·</span>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => setConfirmRemoveId(null)}
+                          className="text-[11px] text-slate-600 hover:underline dark:text-slate-400"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => setConfirmRemoveId(proxy.proxy_id)}
+                        className="btn !py-1.5 text-[11px] border border-slate-200 bg-surface-900 text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-surface-900 dark:text-slate-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+                        title={
+                          isOnline
+                            ? 'Disconnect SSE stream and remove proxy from registry'
+                            : 'Remove offline proxy from registry'
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Details Grid */}
+                <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3.5 dark:border-slate-800/80 md:grid-cols-3">
+                  {/* Network Endpoints */}
+                  <div className="card-muted p-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Endpoints
+                    </div>
+                    <div className="mt-2 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">Listen</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200">
+                          {proxy.listen_addr || '—'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">Admin</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200">
+                          {proxy.admin_addr || '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Cache Usage */}
+                  <div className="card-muted p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Cache Storage
+                      </span>
+                      {proxy.cache_l2_enabled && (
+                        <span className="inline-flex items-center gap-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                          <Database className="h-2.5 w-2.5" />
+                          L2 Redis
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between text-xs">
+                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {formatBytes(proxy.cache_l1_bytes)}
+                        {proxy.cache_l1_max_bytes > 0 && (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                            {' '}
+                            / {formatBytes(proxy.cache_l1_max_bytes)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {formatNumber(proxy.cache_l1_items)} items
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-500 transition-all"
+                        style={{ width: `${Math.max(l1Pct, proxy.cache_l1_bytes > 0 ? 2 : 0)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Routed Services */}
+                  <div className="card-muted p-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Routed Services ({proxy.service_ids?.length ?? 0})
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {proxy.service_ids && proxy.service_ids.length > 0 ? (
+                        proxy.service_ids.map((svc) => <ServiceBadge key={svc} serviceId={svc} />)
+                      ) : (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          No services reported
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

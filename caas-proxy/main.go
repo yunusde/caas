@@ -86,19 +86,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	syncCli := syncclient.NewClient(syncclient.Options{
-		CPURL:        cfg.ControlPlane.URL,
-		ProxyID:      cfg.ProxyID,
-		SyncMode:     cfg.ControlPlane.SyncMode,
-		PollInterval: cfg.PollDuration(),
-		BackupPath:   cfg.ControlPlane.RulesBackupPath,
-		Matcher:      matcher,
-		Router:       rtr,
-		Tracker:      tracker,
-	})
-	syncCli.Start(ctx)
-	defer syncCli.Wait()
-
 	p := proxy.NewProxy(proxy.Options{
 		ProxyID:         cfg.ProxyID,
 		Router:          rtr,
@@ -110,6 +97,30 @@ func main() {
 		SensitiveFields: cfg.Privacy.SensitiveFields,
 		MaxBodyBytes:    cfg.Cache.MaxBodySizeKB * 1024,
 	})
+
+	syncCli := syncclient.NewClient(syncclient.Options{
+		CPURL:             cfg.ControlPlane.URL,
+		ProxyID:           cfg.ProxyID,
+		SyncMode:          cfg.ControlPlane.SyncMode,
+		ListenAddr:        cfg.ListenAddr,
+		AdminAddr:         cfg.AdminAddr,
+		PollInterval:      cfg.PollDuration(),
+		BackupPath:        cfg.ControlPlane.RulesBackupPath,
+		Cache:             c,
+		Matcher:           matcher,
+		Router:            rtr,
+		Tracker:           tracker,
+		OnCachingDisabled: p.SetCachingDisabled,
+		OnFlushCache: func(flushCtx context.Context) error {
+			if err := c.Flush(flushCtx); err != nil {
+				return err
+			}
+			metrics.CacheBytes.WithLabelValues("l1").Set(0)
+			return nil
+		},
+	})
+	syncCli.Start(ctx)
+	defer syncCli.Wait()
 
 	adminSrv := &http.Server{
 		Addr:    cfg.AdminAddr,

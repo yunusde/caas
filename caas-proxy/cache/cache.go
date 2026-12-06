@@ -263,6 +263,16 @@ func (c *Cache) CurrentBytes() int64 {
 	return c.currentBytes
 }
 
+func (c *Cache) MaxBytes() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.maxBytes
+}
+
+func (c *Cache) HasL2() bool {
+	return c.l2 != nil
+}
+
 func (c *Cache) Len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

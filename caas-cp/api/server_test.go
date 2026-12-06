@@ -384,3 +384,91 @@ func TestEndToEndRESTAPIAndSSESync(t *testing.T) {
 		t.Fatalf("expected Prometheus metrics with caas_cp_circuit_breaker_trips_total, got status=%d", metResp.StatusCode)
 	}
 }
+
+func TestProxyManagementAPI(t *testing.T) {
+	ts, _ := setupTestServer(t, nil, "")
+
+	started := time.Now().UTC().Add(-5 * time.Minute)
+	syncResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/proxy/sync", schemas.SyncRequest{
+		ProxyID:               "proxy-eu-1",
+		ServiceIDs:            []string{"catalog-api", "orders-api"},
+		CurrentRulesetVersion: 0,
+		ListenAddr:            ":8080",
+		AdminAddr:             ":9090",
+		SyncMode:              "sse",
+		CacheL1Bytes:          1024 * 512,
+		CacheL1MaxBytes:       256 * 1024 * 1024,
+		CacheL1Items:          42,
+		CacheL2Enabled:        true,
+		StartedAt:             &started,
+	})
+	if syncResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on proxy sync, got %d", syncResp.StatusCode)
+	}
+	syncResp.Body.Close()
+
+	// 1. List proxies
+	listResp := doJSON(t, http.MethodGet, ts.URL+"/api/v1/proxies", nil)
+	var listPayload schemas.ListProxiesResponse
+	_ = json.NewDecoder(listResp.Body).Decode(&listPayload)
+	listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK || len(listPayload.Proxies) != 1 {
+		t.Fatalf("expected 1 proxy, got status=%d payload=%+v", listResp.StatusCode, listPayload)
+	}
+	p := listPayload.Proxies[0]
+	if p.ProxyID != "proxy-eu-1" || p.Status != schemas.ProxyStatusOnline || p.CacheL1Items != 42 || !p.CacheL2Enabled {
+		t.Fatalf("unexpected proxy info: %+v", p)
+	}
+
+	// 2. Disable caching on proxy
+	disable := true
+	patchResp := doJSON(t, http.MethodPatch, ts.URL+"/api/v1/proxies/proxy-eu-1", schemas.UpdateProxyRequest{
+		CachingDisabled: &disable,
+	})
+	var updated schemas.ProxyInfo
+	_ = json.NewDecoder(patchResp.Body).Decode(&updated)
+	patchResp.Body.Close()
+	if patchResp.StatusCode != http.StatusOK || !updated.CachingDisabled {
+		t.Fatalf("expected caching_disabled=true, got status=%d info=%+v", patchResp.StatusCode, updated)
+	}
+
+	// 3. Flush cache on proxy
+	flushResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/proxies/proxy-eu-1/flush", nil)
+	var flushAction schemas.ProxyActionResponse
+	_ = json.NewDecoder(flushResp.Body).Decode(&flushAction)
+	flushResp.Body.Close()
+	if flushResp.StatusCode != http.StatusOK || flushAction.FlushEpoch != 1 {
+		t.Fatalf("expected flush_epoch=1, got status=%d action=%+v", flushResp.StatusCode, flushAction)
+	}
+
+	// 4. Force resync on proxy -> next sync must return Changed=true even with matching ruleset version
+	resyncResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/proxies/proxy-eu-1/resync", nil)
+	if resyncResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on resync, got %d", resyncResp.StatusCode)
+	}
+	resyncResp.Body.Close()
+
+	syncResp2 := doJSON(t, http.MethodPost, ts.URL+"/api/v1/proxy/sync", schemas.SyncRequest{
+		ProxyID:               "proxy-eu-1",
+		CurrentRulesetVersion: listPayload.LatestRulesetVersion,
+	})
+	var sp2 schemas.SyncResponse
+	_ = json.NewDecoder(syncResp2.Body).Decode(&sp2)
+	syncResp2.Body.Close()
+	if !sp2.Changed || !sp2.CachingDisabled || sp2.FlushEpoch != 1 {
+		t.Fatalf("expected forced changed=true, caching_disabled=true, flush_epoch=1, got %+v", sp2)
+	}
+
+	// 5. Remove proxy -> 204, then 404 on second remove
+	delResp := doJSON(t, http.MethodDelete, ts.URL+"/api/v1/proxies/proxy-eu-1", nil)
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 on proxy delete, got %d", delResp.StatusCode)
+	}
+
+	delResp2 := doJSON(t, http.MethodDelete, ts.URL+"/api/v1/proxies/proxy-eu-1", nil)
+	delResp2.Body.Close()
+	if delResp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on missing proxy delete, got %d", delResp2.StatusCode)
+	}
+}

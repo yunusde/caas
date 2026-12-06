@@ -270,3 +270,63 @@ func TestSyncSSEPushAndConcurrentPollRaceFree(t *testing.T) {
 		t.Fatalf("expected multiple sync calls, got %d", syncCalls.Load())
 	}
 }
+
+func TestSyncRemoteProxyControls(t *testing.T) {
+	var disableCaching atomic.Bool
+	var flushEpoch atomic.Int64
+	var lastReq schemas.SyncRequest
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&lastReq)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(schemas.SyncResponse{
+			RulesetVersion:  1,
+			Changed:         false,
+			CachingDisabled: disableCaching.Load(),
+			FlushEpoch:      flushEpoch.Load(),
+			ServerTime:      time.Now().UTC(),
+		})
+	}))
+	defer srv.Close()
+
+	var appliedDisabled bool
+	var flushCount int
+
+	cli := NewClient(Options{
+		CPURL:      srv.URL,
+		ProxyID:    "proxy-ctrl-1",
+		SyncMode:   "poll",
+		ListenAddr: ":8080",
+		AdminAddr:  ":9090",
+		OnCachingDisabled: func(d bool) {
+			appliedDisabled = d
+		},
+		OnFlushCache: func(_ context.Context) error {
+			flushCount++
+			return nil
+		},
+	})
+
+	disableCaching.Store(true)
+	flushEpoch.Store(1)
+	cli.SyncOnce(context.Background())
+
+	if !appliedDisabled {
+		t.Fatalf("expected OnCachingDisabled(true) to be called")
+	}
+	if flushCount != 1 {
+		t.Fatalf("expected 1 cache flush, got %d", flushCount)
+	}
+	if lastReq.ListenAddr != ":8080" || lastReq.AdminAddr != ":9090" {
+		t.Fatalf("expected listen/admin addr metadata in SyncRequest, got %+v", lastReq)
+	}
+
+	// Second sync at same flush epoch should not flush again, and should report last_flush_epoch=1.
+	cli.SyncOnce(context.Background())
+	if flushCount != 1 {
+		t.Fatalf("expected no duplicate flush at same epoch, got %d", flushCount)
+	}
+	if lastReq.LastFlushEpoch != 1 || !lastReq.CachingDisabled {
+		t.Fatalf("expected reported last_flush_epoch=1 and caching_disabled=true, got %+v", lastReq)
+	}
+}
