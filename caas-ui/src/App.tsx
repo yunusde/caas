@@ -68,6 +68,7 @@ function DashboardShell() {
   const [trendHistory, setTrendHistory] = useState<OverviewTrendPoint[]>([]);
   const [inspectedEndpointId, setInspectedEndpointId] = useState<string | null>(null);
   const [emergencyPauseOpen, setEmergencyPauseOpen] = useState(false);
+  const [focusAlertsToken, setFocusAlertsToken] = useState(0);
 
   const fetchSnapshot = useCallback(async (): Promise<DashboardSnapshot> => {
     const [overview, services, endpoints, suggestions, rulesRes, breakerEvents, historyRes] = await Promise.all([
@@ -270,7 +271,10 @@ function DashboardShell() {
             </p>
             <button
               type="button"
-              onClick={() => setActiveTab('overview')}
+              onClick={() => {
+                setActiveTab('overview');
+                setFocusAlertsToken((n) => n + 1);
+              }}
               className="mt-2 text-[11px] font-semibold text-rose-700 underline-offset-2 hover:underline dark:text-rose-300"
             >
               Inspect alerts →
@@ -455,6 +459,7 @@ function DashboardShell() {
               breakerEvents={breakerEvents}
               trendHistory={trendHistory}
               loading={loading}
+              focusAlertsToken={focusAlertsToken}
               onRefresh={refresh}
               onNavigate={setActiveTab}
               onInspectEndpoint={handleInspectEndpoint}

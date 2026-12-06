@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -67,6 +67,7 @@ interface OverviewPageProps {
   breakerEvents: CircuitBreakerEvent[];
   trendHistory: OverviewTrendPoint[];
   loading: boolean;
+  focusAlertsToken?: number;
   onRefresh: () => Promise<void>;
   onNavigate: (tab: NavTab) => void;
   onInspectEndpoint: (target: EndpointLookup) => void;
@@ -79,6 +80,7 @@ export function OverviewPage({
   breakerEvents,
   trendHistory,
   loading,
+  focusAlertsToken = 0,
   onRefresh,
   onNavigate,
   onInspectEndpoint,
@@ -89,6 +91,22 @@ export function OverviewPage({
   const [breakerTab, setBreakerTab] = useState<'active' | 'history'>('active');
   const [dismissingId, setDismissingId] = useState<string | null>(null);
   const [dismissingAll, setDismissingAll] = useState(false);
+  const [highlightAlerts, setHighlightAlerts] = useState(false);
+  const alertsSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusAlertsToken) return;
+    setBreakerTab('active');
+    setHighlightAlerts(true);
+    const raf = window.requestAnimationFrame(() => {
+      alertsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    const timer = window.setTimeout(() => setHighlightAlerts(false), 1800);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [focusAlertsToken]);
 
   const handleDismissAlert = async (ev: CircuitBreakerEvent) => {
     setDismissingId(ev.id);
@@ -695,7 +713,13 @@ export function OverviewPage({
       </div>
 
       {/* Circuit Breaker Alerts Feed */}
-      <div className="card overflow-hidden">
+      <div
+        id="circuit-breaker-alerts"
+        ref={alertsSectionRef}
+        className={`card overflow-hidden transition-shadow duration-300 ${
+          highlightAlerts ? 'ring-2 ring-rose-500/70 shadow-lg shadow-rose-500/15' : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/90 dark:bg-surface-850/60">
           <div className="flex items-center gap-2.5">
             <div
