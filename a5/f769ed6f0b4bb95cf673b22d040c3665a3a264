@@ -1,0 +1,14 @@
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 838-849,858-871,874,910-919,926,1050-1051
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a5f769ed6f0b4bb95cf673b22d040c3665a3a264",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
