@@ -1,0 +1,38 @@
+caas-cp/analyzer/analyzer.go
+  h_b1da08519317bf 65-74,91,282-393,424,441-444,475,502,525-538
+caas-cp/api/server.go
+  h_b1da08519317bf 267-277,283-288
+caas-shared/schemas/api.go
+  h_b1da08519317bf 79,81-101,103-106,108-131,136-145
+caas-ui/src/App.tsx
+  h_b1da08519317bf 28,31,40-46,59,63,124-160,409,420,430,441,446-450,454-461
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 137-141
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 175-216,222-227
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 1,4,6,9,11,14,16-17,19-20,22,26-27,32-34,64-65,81,84,86-91,100,107,110-111,114-122,128-133,138-192,194-199,211,226,235-264,266-273,275-312,315-346,354,364,396,413,418-544,572,596,605-645,648-663,764,767-802,805-853,859-1012
+caas-ui/src/pages/EndpointsPage.tsx
+  h_b1da08519317bf 3,17,20,175,185-192,194
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 16,38,47,239-250,252
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 30,32,35,55,66,443-453,455,484-538
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 13,27,35,192-203,205
+caas-ui/src/pages/SuggestionsPage.tsx
+  h_b1da08519317bf 13,39,54,274-286,288
+docs/api-contract.md
+  h_b1da08519317bf 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "56751c943f93edd50324238b327c764a97460dc5",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
