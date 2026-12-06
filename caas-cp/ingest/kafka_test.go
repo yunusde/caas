@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	"caas-cp/config"
 	"caas-shared/schemas"
+	"github.com/segmentio/kafka-go"
 )
 
 func TestDecodeKafkaPayload(t *testing.T) {
@@ -36,5 +38,22 @@ func TestDecodeKafkaPayload(t *testing.T) {
 
 	if bad := DecodeKafkaPayload([]byte("{not-json")); len(bad) != 0 {
 		t.Fatalf("expected empty slice on malformed payload, got %+v", bad)
+	}
+}
+
+func TestNewKafkaConsumerWatchesPartitionChanges(t *testing.T) {
+	c := NewKafkaConsumer(config.KafkaIngestConfig{
+		Brokers: []string{"kafka:9092"},
+		Topic:   "caas-traffic-events",
+		GroupID: "caas-cp",
+	}, nil)
+	defer c.reader.Close()
+
+	rcfg := c.reader.Config()
+	if !rcfg.WatchPartitionChanges {
+		t.Fatalf("expected WatchPartitionChanges=true so consumer rebalances when topic is auto-created")
+	}
+	if rcfg.StartOffset != kafka.FirstOffset {
+		t.Fatalf("expected StartOffset=FirstOffset, got %d", rcfg.StartOffset)
 	}
 }

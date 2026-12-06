@@ -26,13 +26,19 @@ type KafkaConsumer struct {
 // NewKafkaConsumer initializes a Kafka consumer group reader using segmentio/kafka-go.
 func NewKafkaConsumer(cfg config.KafkaIngestConfig, ingester BatchIngester) *KafkaConsumer {
 	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:        cfg.Brokers,
-		Topic:          cfg.Topic,
-		GroupID:        cfg.GroupID,
-		MinBytes:       1,
-		MaxBytes:       10e6,
-		MaxWait:        500 * time.Millisecond,
-		CommitInterval: time.Second,
+		Brokers:                cfg.Brokers,
+		Topic:                  cfg.Topic,
+		GroupID:                cfg.GroupID,
+		StartOffset:            kafka.FirstOffset,
+		MinBytes:               1,
+		MaxBytes:               10e6,
+		MaxWait:                500 * time.Millisecond,
+		CommitInterval:         time.Second,
+		WatchPartitionChanges:  true,
+		PartitionWatchInterval: 2 * time.Second,
+		ErrorLogger: kafka.LoggerFunc(func(msg string, args ...any) {
+			log.Printf("[INGEST/KAFKA] "+msg, args...)
+		}),
 	})
 	return &KafkaConsumer{
 		reader:   reader,
