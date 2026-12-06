@@ -1,0 +1,14 @@
+caas-ui/src/components/RuleEditorModal.tsx
+  h_b1da08519317bf 16-17,22,34,36-39,42-43,52,55,57-59,67,69-72,75-78,258-262,275,309,311,328,340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8484c0b3058674f54cdfd5e06601b2883e5947ca",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
