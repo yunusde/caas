@@ -1,0 +1,16 @@
+caas-cp/ingest/kafka.go
+  h_b1da08519317bf 29-41
+caas-cp/ingest/kafka_test.go
+  h_b1da08519317bf 7,9,43-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f2ba3416164d7cc12628d71f0ed567ddb9d6ded7",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
