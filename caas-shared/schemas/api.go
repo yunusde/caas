@@ -51,6 +51,7 @@ type UpdateRuleRequest struct {
 	CanarySampleRate        *float64 `json:"canary_sample_rate,omitempty"`
 	MaxDriftRate            *float64 `json:"max_drift_rate,omitempty"`
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+	StatusReason            *string  `json:"status_reason,omitempty"`
 }
 
 // RollbackRuleRequest demotes a live rule back to shadow or paused.

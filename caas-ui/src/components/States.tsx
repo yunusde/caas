@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Inbox, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Inbox, Loader2, RefreshCw, X } from 'lucide-react';
 
 export function LoadingPanel({ label = 'Loading Control Plane telemetry…' }: { label?: string }) {
   return (
@@ -36,9 +36,11 @@ export function EmptyState({
 export function ErrorBanner({
   message,
   onRetry,
+  onDismiss,
 }: {
   message: string;
   onRetry?: () => void;
+  onDismiss?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-200">
@@ -46,12 +48,25 @@ export function ErrorBanner({
         <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
         <span className="text-xs font-medium">{message}</span>
       </div>
-      {onRetry && (
-        <button type="button" onClick={onRetry} className="btn-secondary !py-1 text-[11px]">
-          <RefreshCw className="h-3 w-3" />
-          Retry
-        </button>
-      )}
+      <div className="flex items-center gap-1.5">
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="btn-secondary !py-1 text-[11px]">
+            <RefreshCw className="h-3 w-3" />
+            Retry
+          </button>
+        )}
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="rounded-md p-1 text-rose-600/80 hover:bg-rose-200/60 hover:text-rose-900 dark:text-rose-300/80 dark:hover:bg-rose-500/20 dark:hover:text-rose-100"
+            title="Dismiss"
+            aria-label="Dismiss"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

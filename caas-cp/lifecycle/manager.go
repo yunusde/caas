@@ -511,6 +511,9 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 	if req.CacheKeyHeaders != nil {
 		rule.CacheKeyHeaders = req.CacheKeyHeaders
 	}
+	if req.StatusReason != nil {
+		rule.StatusReason = strings.TrimSpace(*req.StatusReason)
+	}
 
 	rule.Version++
 	rule.UpdatedAt = time.Now().UTC()

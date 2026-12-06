@@ -284,6 +284,7 @@ export interface UpdateRuleRequest {
   canary_sample_rate?: number;
   max_drift_rate?: number;
   cache_key_headers?: string[];
+  status_reason?: string;
 }
 
 export interface RollbackRuleRequest {

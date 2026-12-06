@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Rocket,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
@@ -104,6 +105,24 @@ export function ShadowPage({
       await onRefresh();
     } catch (err) {
       notify('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleDismissNotice = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'dismiss' }));
+    try {
+      await api.updateRule(id, { status_reason: '' });
+      notify('info', 'Notice dismissed', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to dismiss notice', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -279,15 +298,31 @@ export function ShadowPage({
                       ttlSeconds: rule.ttl_seconds,
                     });
                     return (
-                      <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                        <div className="space-y-1">
-                          <p className="font-semibold text-amber-950 dark:text-amber-100">{desc.title}</p>
-                          <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/90">{desc.detail}</p>
-                          {desc.guidance && (
-                            <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85">{desc.guidance}</p>
-                          )}
+                      <div className="flex items-start justify-between gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
+                        <div className="flex items-start gap-2.5">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <div className="space-y-1">
+                            <p className="font-semibold text-amber-950 dark:text-amber-100">{desc.title}</p>
+                            <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/90">{desc.detail}</p>
+                            {desc.guidance && (
+                              <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85">{desc.guidance}</p>
+                            )}
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void handleDismissNotice(item)}
+                          className="shrink-0 rounded-md p-1 text-amber-700/75 transition hover:bg-amber-200/60 hover:text-amber-950 disabled:opacity-40 dark:text-amber-300/75 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
+                          title="Dismiss message"
+                          aria-label="Dismiss message"
+                        >
+                          {busy === 'dismiss' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <X className="h-3.5 w-3.5" />
+                          )}
+                        </button>
                       </div>
                     );
                   })()}

@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Trash2,
   TrendingDown,
+  X,
   Zap,
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
@@ -147,6 +148,24 @@ export function LiveRulesPage({
       await onRefresh();
     } catch (err) {
       notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleDismissNotice = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'dismiss' }));
+    try {
+      await api.updateRule(id, { status_reason: '' });
+      notify('info', 'Notice dismissed', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to dismiss notice', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -563,8 +582,18 @@ export function LiveRulesPage({
                       <span>Vary: {rule.cache_key_headers.join(', ')}</span>
                     )}
                     {rule.status_reason && (
-                      <span className="font-sans text-amber-700 dark:text-amber-400" title={rule.status_reason}>
-                        {describeStatusReason(rule.status_reason).title}
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50/80 px-1.5 py-0.5 font-sans text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400" title={rule.status_reason}>
+                        <span>{describeStatusReason(rule.status_reason).title}</span>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void handleDismissNotice(item)}
+                          className="rounded p-0.5 text-amber-600/80 hover:bg-amber-200/60 hover:text-amber-900 disabled:opacity-40 dark:text-amber-300/80 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
+                          title="Dismiss message"
+                          aria-label="Dismiss message"
+                        >
+                          {busy === 'dismiss' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <X className="h-2.5 w-2.5" />}
+                        </button>
                       </span>
                     )}
                   </div>
