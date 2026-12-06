@@ -1,0 +1,44 @@
+caas-cp/lifecycle/lifecycle_test.go
+  h_b1da08519317bf 244-565
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 728-789,803-811,819,840-842,874-881,891-893,899-917,928-934,943,947-951,959-981,983-984,998-1018,1030-1044
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 198-200,276-279,289-316,660-662,674-676,682-683,702-703,722-723,744,748-749,762-764,770-775
+caas-cp/store/store_test.go
+  h_b1da08519317bf 262-392
+caas-proxy/proxy/proxy.go
+  h_b1da08519317bf 271,343,360,370
+caas-proxy/proxy/proxy_test.go
+  h_b1da08519317bf 679-814
+caas-proxy/telemetry/tracker.go
+  h_b1da08519317bf 69,79-82,85-88,91,94-97,145-147
+caas-proxy/telemetry/tracker_test.go
+  h_b1da08519317bf 31-34,36-37,40,59-60,65-67,73-74,82-90,104,111,118-119,128-129,132-134
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 112-114,196-216,237-251,264
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 3,20,29-61,136-139,175,219
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 72-77,158-171,184
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 23,54,829-894
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 4-5,7,18-19,30,36,445-499
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 6,10,15-16,35,40-48,167,171-173,183-357
+caas-ui/src/utils/format.ts
+  h_b1da08519317bf 43-66
+docs/api-contract.md
+  h_b1da08519317bf 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e0dc7dc93f086904a03b951a9547dc955ec56147",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
