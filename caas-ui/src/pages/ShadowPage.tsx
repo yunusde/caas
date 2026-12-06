@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   FlaskConical,
   Loader2,
+  PauseCircle,
   Pencil,
   RefreshCw,
   Rocket,
@@ -105,6 +106,31 @@ export function ShadowPage({
       await onRefresh();
     } catch (err) {
       notify('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
+  const handleDemoteToProxy = async (r: RuleWithStats) => {
+    const id = r.rule.rule_id;
+    setBusyMap((prev) => ({ ...prev, [id]: 'pause' }));
+    try {
+      await api.rollbackRule(id, {
+        target_phase: 'paused',
+        reason: 'manual_demote_to_proxy',
+      });
+      notify(
+        'info',
+        'Demoted to Proxy-only (Paused)',
+        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now proxying directly to upstream without caching.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to demote to proxy-only', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -236,6 +262,21 @@ export function ShadowPage({
                     >
                       <Pencil className="h-3.5 w-3.5" />
                       Edit
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleDemoteToProxy(item)}
+                      className="btn-amber"
+                      title="Stop shadow validation and pass traffic straight through proxy (Paused)"
+                    >
+                      {busy === 'pause' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <PauseCircle className="h-3.5 w-3.5" />
+                      )}
+                      Demote to Proxy
                     </button>
 
                     {confirmDeleteId === rule.rule_id ? (

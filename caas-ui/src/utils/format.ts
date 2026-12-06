@@ -140,6 +140,11 @@ export function describeStatusReason(
         title: 'Demoted to Shadow by operator',
         detail: 'Moved back to Shadow mode manually so it validates accuracy silently without serving cached responses.',
       };
+    case 'manual_demote_to_proxy':
+      return {
+        title: 'Demoted to Proxy-only (Paused)',
+        detail: 'Moved out of Shadow validation into Paused (proxy-only) mode. Requests are forwarded directly to upstream without caching or shadow checks.',
+      };
     case 'manual_rollback':
       return {
         title: 'Rolled back by operator',

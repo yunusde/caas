@@ -13,6 +13,7 @@ import {
   Layers,
   ListTree,
   Loader2,
+  PauseCircle,
   RefreshCw,
   Rocket,
   Route,
@@ -268,6 +269,28 @@ export function EndpointDetailDrawer({
       onActionComplete?.();
     } catch (err) {
       notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDemoteToProxy = async () => {
+    if (!ruleWithStats) return;
+    setBusyAction('pause');
+    try {
+      await api.rollbackRule(ruleWithStats.rule.rule_id, {
+        target_phase: 'paused',
+        reason: 'manual_demote_to_proxy',
+      });
+      notify(
+        'info',
+        'Demoted to Proxy-only (Paused)',
+        `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`,
+      );
+      await loadDetail(endpointId, true);
+      onActionComplete?.();
+    } catch (err) {
+      notify('error', 'Failed to demote to proxy-only', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -823,6 +846,22 @@ export function EndpointDetailDrawer({
                       <PhaseBadge phase={ruleWithStats.rule.phase} />
                     </div>
                     <div className="flex items-center gap-1.5">
+                      {ruleWithStats.rule.phase === 'shadow' && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={handleDemoteToProxy}
+                          className="btn-amber !py-1 text-[11px]"
+                          title="Stop shadow validation and proxy directly to upstream (Paused)"
+                        >
+                          {busyAction === 'pause' ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <PauseCircle className="h-3 w-3" />
+                          )}
+                          Demote to Proxy
+                        </button>
+                      )}
                       {ruleWithStats.rule.phase === 'paused' && (
                         <button
                           type="button"
