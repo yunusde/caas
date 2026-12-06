@@ -157,6 +157,7 @@ export const api = {
       proxies: (data.proxies ?? []).map((p) => ({
         ...p,
         service_ids: p.service_ids ?? [],
+        routes: p.routes ?? [],
       })),
     };
   },
@@ -195,6 +196,12 @@ export const api = {
     return request<ServiceRoute>('/api/v1/services', {
       method: 'POST',
       body: JSON.stringify(body),
+    });
+  },
+
+  deleteService(serviceId: string): Promise<void> {
+    return request<void>(`/api/v1/services/${encodeURIComponent(serviceId)}`, {
+      method: 'DELETE',
     });
   },
 

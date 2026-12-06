@@ -471,4 +471,37 @@ func TestProxyManagementAPI(t *testing.T) {
 	if delResp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 on missing proxy delete, got %d", delResp2.StatusCode)
 	}
+
+	// 6. Upstream service validation, create, and delete
+	badSvcResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/services", schemas.CreateServiceRequest{
+		ServiceID: "bad-svc",
+		Upstream:  "not-a-url",
+	})
+	badSvcResp.Body.Close()
+	if badSvcResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid upstream URL, got %d", badSvcResp.StatusCode)
+	}
+
+	goodSvcResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/services", schemas.CreateServiceRequest{
+		ServiceID:   "orders-api",
+		Upstream:    "http://orders-upstream:8081",
+		PathPrefix:  "/orders",
+		StripPrefix: true,
+	})
+	goodSvcResp.Body.Close()
+	if goodSvcResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 for valid upstream service, got %d", goodSvcResp.StatusCode)
+	}
+
+	delSvcResp := doJSON(t, http.MethodDelete, ts.URL+"/api/v1/services/orders-api", nil)
+	delSvcResp.Body.Close()
+	if delSvcResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 on service delete, got %d", delSvcResp.StatusCode)
+	}
+
+	delSvcResp2 := doJSON(t, http.MethodDelete, ts.URL+"/api/v1/services/orders-api", nil)
+	delSvcResp2.Body.Close()
+	if delSvcResp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on missing service delete, got %d", delSvcResp2.StatusCode)
+	}
 }

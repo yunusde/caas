@@ -92,6 +92,13 @@ const ACTION_META: Record<
       'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/35 dark:bg-violet-500/15 dark:text-violet-300',
     dotClass: 'bg-violet-500',
   },
+  service_deleted: {
+    label: 'Service Removed',
+    icon: Trash2,
+    badgeClass:
+      'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
+    dotClass: 'bg-slate-400',
+  },
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -106,6 +113,8 @@ const FIELD_LABELS: Record<string, string> = {
   purge_epoch: 'Purge Epoch',
   status_reason: 'Status Reason',
   upstream: 'Upstream',
+  path_prefix: 'Path Prefix',
+  host: 'Host',
 };
 
 export function RulesetHistoryPage({

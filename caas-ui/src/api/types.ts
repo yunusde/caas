@@ -368,6 +368,9 @@ export interface ProxyInfo {
   listen_addr?: string;
   admin_addr?: string;
   service_ids?: string[];
+  routes?: ServiceRoute[];
+  default_service_id?: string;
+  default_upstream?: string;
   current_ruleset_version: number;
   latest_ruleset_version: number;
   in_sync: boolean;

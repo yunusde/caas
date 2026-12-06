@@ -418,6 +418,25 @@ func (s *SQLStore) UpsertService(ctx context.Context, svc schemas.ServiceRoute) 
 	return err
 }
 
+func (s *SQLStore) DeleteService(ctx context.Context, serviceID string) error {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	q := s.rebind(`DELETE FROM services WHERE service_id = ?`)
+	res, err := s.db.ExecContext(ctx, q, serviceID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *SQLStore) ListServices(ctx context.Context) ([]schemas.ServiceRoute, error) {
 	unlock := s.lockIfSQLite()
 	defer unlock()

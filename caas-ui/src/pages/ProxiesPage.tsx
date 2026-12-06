@@ -5,10 +5,14 @@ import {
   Clock,
   Database,
   Eraser,
+  Globe,
   HardDrive,
   Loader2,
+  Network,
   PauseCircle,
+  Pencil,
   PlayCircle,
+  Plus,
   Radio,
   RefreshCw,
   Search,
@@ -19,14 +23,16 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { ProxyInfo } from '../api/types';
+import type { ProxyInfo, ServiceRoute } from '../api/types';
 import { ServiceBadge } from '../components/Badges';
+import { ServiceRouteModal } from '../components/ServiceRouteModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useToast } from '../context/ToastContext';
 import { formatBytes, formatDuration, formatNumber, formatRelativeTime } from '../utils/format';
 
 interface ProxiesPageProps {
   proxies: ProxyInfo[];
+  services: ServiceRoute[];
   rulesetVersion: number;
   loading: boolean;
   onRefresh: () => Promise<void>;
@@ -42,12 +48,55 @@ function formatUptime(startedAt?: string): string {
   return formatDuration(diffSec);
 }
 
-export function ProxiesPage({ proxies, rulesetVersion, loading, onRefresh }: ProxiesPageProps) {
+export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefresh }: ProxiesPageProps) {
   const { notify } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProxyFilter>('all');
   const [busyAction, setBusyAction] = useState<Record<string, string>>({});
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
+  const [editingRoute, setEditingRoute] = useState<ServiceRoute | null>(null);
+  const [editingIsOverride, setEditingIsOverride] = useState(false);
+  const [deletingServiceId, setDeletingServiceId] = useState<string | null>(null);
+  const [confirmDeleteServiceId, setConfirmDeleteServiceId] = useState<string | null>(null);
+
+  const cpServiceMap = useMemo(() => {
+    const map = new Map<string, ServiceRoute>();
+    for (const s of services) {
+      map.set(s.service_id, s);
+    }
+    return map;
+  }, [services]);
+
+  const openCreateRoute = () => {
+    setEditingRoute(null);
+    setEditingIsOverride(false);
+    setRouteModalOpen(true);
+  };
+
+  const openEditRoute = (route: ServiceRoute, isOverride: boolean) => {
+    setEditingRoute(route);
+    setEditingIsOverride(isOverride);
+    setRouteModalOpen(true);
+  };
+
+  const handleDeleteService = async (serviceId: string) => {
+    setDeletingServiceId(serviceId);
+    try {
+      await api.deleteService(serviceId);
+      setConfirmDeleteServiceId(null);
+      notify(
+        'info',
+        'Upstream route removed',
+        `${serviceId} removed from Control Plane (proxies with a static YAML route will revert to it).`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to remove upstream route', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeletingServiceId(null);
+    }
+  };
 
   const summary = useMemo(() => {
     let online = 0;
@@ -185,12 +234,18 @@ export function ProxiesPage({ proxies, rulesetVersion, loading, onRefresh }: Pro
     <div className="space-y-5">
       <SectionHeader
         title="Connected Proxies"
-        subtitle="Inspect live caas-proxy instances, verify ruleset sync convergence, flush local caches, or toggle per-proxy bypass mode."
+        subtitle="Inspect live caas-proxy instances, manage upstream routes, verify ruleset sync convergence, flush local caches, or toggle per-proxy bypass mode."
         actions={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-surface-900 px-3 py-1 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-            <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-            Target Ruleset v{rulesetVersion}
-          </span>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={openCreateRoute} className="btn-primary !py-1.5 text-xs">
+              <Plus className="h-3.5 w-3.5" />
+              Add Upstream
+            </button>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-surface-900 px-3 py-1 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+              <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              Target Ruleset v{rulesetVersion}
+            </span>
+          </div>
         }
       />
 
@@ -615,20 +670,97 @@ export function ProxiesPage({ proxies, rulesetVersion, loading, onRefresh }: Pro
                     </div>
                   </div>
 
-                  {/* Routed Services */}
+                  {/* Active Upstreams / Routed Services */}
                   <div className="card-muted p-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Routed Services ({proxy.service_ids?.length ?? 0})
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Active Upstreams (
+                        {proxy.routes && proxy.routes.length > 0
+                          ? proxy.routes.length
+                          : (proxy.service_ids?.length ?? 0)}
+                        )
+                      </span>
+                      <button
+                        type="button"
+                        onClick={openCreateRoute}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add
+                      </button>
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {proxy.service_ids && proxy.service_ids.length > 0 ? (
-                        proxy.service_ids.map((svc) => <ServiceBadge key={svc} serviceId={svc} />)
-                      ) : (
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
-                          No services reported
-                        </span>
-                      )}
-                    </div>
+
+                    {proxy.routes && proxy.routes.length > 0 ? (
+                      <div className="mt-2 space-y-1.5">
+                        {proxy.routes.map((rt) => {
+                          const isCPManaged = cpServiceMap.has(rt.service_id);
+                          return (
+                            <div
+                              key={`${rt.service_id}-${rt.host ?? ''}-${rt.path_prefix ?? ''}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-surface-900/70 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-surface-900/60"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <ServiceBadge serviceId={rt.service_id} />
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                      isCPManaged
+                                        ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                                        : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {isCPManaged ? 'CP' : 'Static'}
+                                  </span>
+                                  {rt.path_prefix && (
+                                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                      {rt.path_prefix}
+                                      {rt.strip_prefix ? ' (strip)' : ''}
+                                    </span>
+                                  )}
+                                  {rt.host && (
+                                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                      host:{rt.host}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                  {rt.upstream}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openEditRoute(rt, !isCPManaged)}
+                                className="shrink-0 rounded-md border border-slate-200 bg-surface-900 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
+                                title={
+                                  isCPManaged
+                                    ? 'Edit Control Plane upstream route'
+                                    : 'Override this static YAML upstream from Control Plane'
+                                }
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                        {proxy.default_upstream && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                            <span className="truncate font-mono">
+                              default ({proxy.default_service_id || 'fallback'}) → {proxy.default_upstream}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {proxy.service_ids && proxy.service_ids.length > 0 ? (
+                          proxy.service_ids.map((svc) => <ServiceBadge key={svc} serviceId={svc} />)
+                        ) : (
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            No services reported
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -636,6 +768,145 @@ export function ProxiesPage({ proxies, rulesetVersion, loading, onRefresh }: Pro
           })}
         </div>
       )}
+
+      {/* Control Plane Managed Upstream Routes */}
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+              <Network className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Control Plane Upstream Routes
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Dynamic upstreams synced to all connected proxies (override static YAML routes with matching Service ID).
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={openCreateRoute} className="btn-secondary !py-1.5 text-xs">
+            <Plus className="h-3.5 w-3.5" />
+            Add Upstream Route
+          </button>
+        </div>
+
+        {services.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <Globe className="mx-auto h-7 w-7 text-slate-400 dark:text-slate-600" />
+            <p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+              No Control Plane upstream overrides configured yet
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Proxies are currently using their local YAML routes. Click <strong>Add Upstream Route</strong> or the edit icon on any proxy route above to manage upstreams live.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-surface-850/60 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-surface-950/60 dark:text-slate-400">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Service ID</th>
+                  <th className="px-4 py-3 font-semibold">Upstream URL</th>
+                  <th className="px-4 py-3 font-semibold">Match Rule</th>
+                  <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                {services.map((svc) => {
+                  const isDeleting = deletingServiceId === svc.service_id;
+                  return (
+                    <tr
+                      key={svc.service_id}
+                      className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                    >
+                      <td className="px-5 py-3">
+                        <ServiceBadge serviceId={svc.service_id} />
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-800 dark:text-slate-200">
+                        {svc.upstream}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {svc.host && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
+                              host: {svc.host}
+                            </span>
+                          )}
+                          {svc.path_prefix && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
+                              prefix: {svc.path_prefix}
+                            </span>
+                          )}
+                          {svc.strip_prefix && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                              strip prefix
+                            </span>
+                          )}
+                          {!svc.host && !svc.path_prefix && (
+                            <span className="text-slate-400 dark:text-slate-500">catch-all</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditRoute(svc, false)}
+                            disabled={isDeleting}
+                            className="btn-secondary !px-2.5 !py-1 text-[11px]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          {confirmDeleteServiceId === svc.service_id ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => void handleDeleteService(svc.service_id)}
+                                className="btn !px-2.5 !py-1 text-[11px] border border-rose-300 bg-rose-600 font-semibold text-white hover:bg-rose-700"
+                              >
+                                {isDeleting ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteServiceId(null)}
+                                className="btn-secondary !px-2 !py-1 text-[11px]"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => setConfirmDeleteServiceId(svc.service_id)}
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <ServiceRouteModal
+        open={routeModalOpen}
+        initial={editingRoute}
+        isOverride={editingIsOverride}
+        onClose={() => setRouteModalOpen(false)}
+        onSaved={onRefresh}
+      />
     </div>
   );
 }

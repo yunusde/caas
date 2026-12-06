@@ -529,6 +529,7 @@ function DashboardShell() {
           {activeTab === 'proxies' && (
             <ProxiesPage
               proxies={proxies}
+              services={services}
               rulesetVersion={rulesetVersion}
               loading={loading}
               onRefresh={refresh}

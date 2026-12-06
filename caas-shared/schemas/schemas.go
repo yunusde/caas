@@ -119,6 +119,9 @@ type RuleTelemetryDelta struct {
 type SyncRequest struct {
 	ProxyID               string               `json:"proxy_id"`
 	ServiceIDs            []string             `json:"service_ids,omitempty"`
+	Routes                []ServiceRoute       `json:"routes,omitempty"`
+	DefaultServiceID      string               `json:"default_service_id,omitempty"`
+	DefaultUpstream       string               `json:"default_upstream,omitempty"`
 	CurrentRulesetVersion int64                `json:"current_ruleset_version"`
 	TelemetryDeltas       []RuleTelemetryDelta `json:"telemetry_deltas,omitempty"`
 	ListenAddr            string               `json:"listen_addr,omitempty"`
@@ -150,27 +153,30 @@ const (
 
 // ProxyInfo describes a connected or recently seen caas-proxy instance managed by caas-cp.
 type ProxyInfo struct {
-	ProxyID               string     `json:"proxy_id"`
-	Status                string     `json:"status"`
-	SSEConnected          bool       `json:"sse_connected"`
-	SyncMode              string     `json:"sync_mode,omitempty"`
-	ListenAddr            string     `json:"listen_addr,omitempty"`
-	AdminAddr             string     `json:"admin_addr,omitempty"`
-	ServiceIDs            []string   `json:"service_ids,omitempty"`
-	CurrentRulesetVersion int64      `json:"current_ruleset_version"`
-	LatestRulesetVersion  int64      `json:"latest_ruleset_version"`
-	InSync                bool       `json:"in_sync"`
-	CachingDisabled       bool       `json:"caching_disabled"`
-	FlushEpoch            int64      `json:"flush_epoch"`
-	LastFlushEpoch        int64      `json:"last_flush_epoch"`
-	CacheL1Bytes          int64      `json:"cache_l1_bytes"`
-	CacheL1MaxBytes       int64      `json:"cache_l1_max_bytes"`
-	CacheL1Items          int        `json:"cache_l1_items"`
-	CacheL2Enabled        bool       `json:"cache_l2_enabled"`
-	StartedAt             *time.Time `json:"started_at,omitempty"`
-	FirstSeen             time.Time  `json:"first_seen"`
-	LastSeen              time.Time  `json:"last_seen"`
-	SyncCount             int64      `json:"sync_count"`
+	ProxyID               string         `json:"proxy_id"`
+	Status                string         `json:"status"`
+	SSEConnected          bool           `json:"sse_connected"`
+	SyncMode              string         `json:"sync_mode,omitempty"`
+	ListenAddr            string         `json:"listen_addr,omitempty"`
+	AdminAddr             string         `json:"admin_addr,omitempty"`
+	ServiceIDs            []string       `json:"service_ids,omitempty"`
+	Routes                []ServiceRoute `json:"routes,omitempty"`
+	DefaultServiceID      string         `json:"default_service_id,omitempty"`
+	DefaultUpstream       string         `json:"default_upstream,omitempty"`
+	CurrentRulesetVersion int64          `json:"current_ruleset_version"`
+	LatestRulesetVersion  int64          `json:"latest_ruleset_version"`
+	InSync                bool           `json:"in_sync"`
+	CachingDisabled       bool           `json:"caching_disabled"`
+	FlushEpoch            int64          `json:"flush_epoch"`
+	LastFlushEpoch        int64          `json:"last_flush_epoch"`
+	CacheL1Bytes          int64          `json:"cache_l1_bytes"`
+	CacheL1MaxBytes       int64          `json:"cache_l1_max_bytes"`
+	CacheL1Items          int            `json:"cache_l1_items"`
+	CacheL2Enabled        bool           `json:"cache_l2_enabled"`
+	StartedAt             *time.Time     `json:"started_at,omitempty"`
+	FirstSeen             time.Time      `json:"first_seen"`
+	LastSeen              time.Time      `json:"last_seen"`
+	SyncCount             int64          `json:"sync_count"`
 }
 
 type Advice struct {

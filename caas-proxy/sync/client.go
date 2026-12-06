@@ -169,8 +169,12 @@ func (c *Client) SyncOnce(ctx context.Context) {
 	}
 
 	var serviceIDs []string
+	var routes []schemas.ServiceRoute
+	var defaultServiceID, defaultUpstream string
 	if c.router != nil {
 		serviceIDs = c.router.ServiceIDs()
+		routes = c.router.Routes()
+		defaultServiceID, defaultUpstream = c.router.DefaultRoute()
 	}
 
 	c.mu.Lock()
@@ -182,6 +186,9 @@ func (c *Client) SyncOnce(ctx context.Context) {
 	reqBody := schemas.SyncRequest{
 		ProxyID:               c.proxyID,
 		ServiceIDs:            serviceIDs,
+		Routes:                routes,
+		DefaultServiceID:      defaultServiceID,
+		DefaultUpstream:       defaultUpstream,
 		CurrentRulesetVersion: ver,
 		TelemetryDeltas:       deltas,
 		ListenAddr:            c.listenAddr,
@@ -351,7 +358,7 @@ func (c *Client) applySnapshotLocked(version int64, dynamicRules []schemas.Cache
 			return
 		}
 	}
-	if c.router != nil && len(services) > 0 {
+	if c.router != nil {
 		if err := c.router.UpdateDynamicRoutes(services); err != nil {
 			log.Printf("[SYNC] failed to apply dynamic service routes: %v", err)
 		}
@@ -390,7 +397,7 @@ func (c *Client) loadBackup() {
 			return
 		}
 	}
-	if c.router != nil && len(snap.Services) > 0 {
+	if c.router != nil {
 		_ = c.router.UpdateDynamicRoutes(snap.Services)
 	}
 	c.mu.Lock()

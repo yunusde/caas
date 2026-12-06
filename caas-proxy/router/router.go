@@ -129,6 +129,38 @@ func (r *Router) ServiceIDs() []string {
 	return ids
 }
 
+// Routes returns the active upstream service routes currently loaded in this proxy.
+func (r *Router) Routes() []schemas.ServiceRoute {
+	snap := r.snapshot.Load()
+	if snap == nil {
+		return nil
+	}
+	out := make([]schemas.ServiceRoute, 0, len(snap.routes))
+	for _, rt := range snap.routes {
+		upstream := ""
+		if rt.target != nil {
+			upstream = rt.target.String()
+		}
+		out = append(out, schemas.ServiceRoute{
+			ServiceID:   rt.serviceID,
+			Upstream:    upstream,
+			Host:        rt.host,
+			PathPrefix:  rt.pathPrefix,
+			StripPrefix: rt.stripPrefix,
+		})
+	}
+	return out
+}
+
+// DefaultRoute returns the fallback default service ID and upstream URL, if configured.
+func (r *Router) DefaultRoute() (string, string) {
+	snap := r.snapshot.Load()
+	if snap == nil || snap.defaultUpstream == nil {
+		return "", ""
+	}
+	return snap.defaultService, snap.defaultUpstream.String()
+}
+
 // Resolve selects the target service and forward path for req.
 func (r *Router) Resolve(req *http.Request) (ResolvedTarget, bool) {
 	snap := r.snapshot.Load()

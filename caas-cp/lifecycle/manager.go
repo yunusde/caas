@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,9 @@ type proxyState struct {
 	listenAddr            string
 	adminAddr             string
 	serviceIDs            []string
+	routes                []schemas.ServiceRoute
+	defaultServiceID      string
+	defaultUpstream       string
 	currentRulesetVersion int64
 	cachingDisabled       bool
 	flushEpoch            int64
@@ -235,6 +239,7 @@ func (m *Manager) toProxyInfoLocked(st *proxyState, latestVer int64, now time.Ti
 		status = schemas.ProxyStatusOnline
 	}
 	services := append([]string(nil), st.serviceIDs...)
+	routes := append([]schemas.ServiceRoute(nil), st.routes...)
 	var startedCopy *time.Time
 	if st.startedAt != nil {
 		t := *st.startedAt
@@ -248,6 +253,9 @@ func (m *Manager) toProxyInfoLocked(st *proxyState, latestVer int64, now time.Ti
 		ListenAddr:            st.listenAddr,
 		AdminAddr:             st.adminAddr,
 		ServiceIDs:            services,
+		Routes:                routes,
+		DefaultServiceID:      st.defaultServiceID,
+		DefaultUpstream:       st.defaultUpstream,
 		CurrentRulesetVersion: st.currentRulesetVersion,
 		LatestRulesetVersion:  latestVer,
 		InSync:                st.currentRulesetVersion == latestVer,
@@ -422,6 +430,10 @@ func (m *Manager) UpsertService(ctx context.Context, req schemas.CreateServiceRe
 	if req.Upstream == "" {
 		return nil, fmt.Errorf("%w: upstream is required", ErrValidation)
 	}
+	parsedURL, err := url.Parse(req.Upstream)
+	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
+		return nil, fmt.Errorf("%w: upstream must be a valid http:// or https:// URL", ErrValidation)
+	}
 
 	svc := schemas.ServiceRoute{
 		ServiceID:   req.ServiceID,
@@ -437,6 +449,15 @@ func (m *Manager) UpsertService(ctx context.Context, req schemas.CreateServiceRe
 	if err != nil {
 		return nil, err
 	}
+	changes := []schemas.RulesetFieldChange{
+		{Field: "upstream", To: svc.Upstream},
+	}
+	if svc.PathPrefix != "" {
+		changes = append(changes, schemas.RulesetFieldChange{Field: "path_prefix", To: svc.PathPrefix})
+	}
+	if svc.Host != "" {
+		changes = append(changes, schemas.RulesetFieldChange{Field: "host", To: svc.Host})
+	}
 	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
 		ID:             newID("rsh"),
 		RulesetVersion: ver,
@@ -444,13 +465,39 @@ func (m *Manager) UpsertService(ctx context.Context, req schemas.CreateServiceRe
 		Actor:          "operator",
 		ServiceID:      svc.ServiceID,
 		Summary:        fmt.Sprintf("Configured service %s -> %s", svc.ServiceID, svc.Upstream),
+		Changes:        changes,
+		Timestamp:      time.Now().UTC(),
+	})
+	m.Broadcast("ruleset_updated", ver)
+	return &svc, nil
+}
+
+func (m *Manager) DeleteService(ctx context.Context, serviceID string) error {
+	serviceID = strings.TrimSpace(serviceID)
+	if serviceID == "" {
+		return fmt.Errorf("%w: service_id is required", ErrValidation)
+	}
+	if err := m.repo.DeleteService(ctx, serviceID); err != nil {
+		return err
+	}
+	ver, err := m.repo.BumpRulesetVersion(ctx)
+	if err != nil {
+		return err
+	}
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: ver,
+		Action:         "service_deleted",
+		Actor:          "operator",
+		ServiceID:      serviceID,
+		Summary:        fmt.Sprintf("Removed Control Plane upstream route for %s", serviceID),
 		Changes: []schemas.RulesetFieldChange{
-			{Field: "upstream", To: svc.Upstream},
+			{Field: "upstream", To: "removed"},
 		},
 		Timestamp: time.Now().UTC(),
 	})
 	m.Broadcast("ruleset_updated", ver)
-	return &svc, nil
+	return nil
 }
 
 // --- Suggestions Lifecycle ---
@@ -1063,6 +1110,15 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 		st.currentRulesetVersion = req.CurrentRulesetVersion
 		if len(req.ServiceIDs) > 0 {
 			st.serviceIDs = append([]string(nil), req.ServiceIDs...)
+		}
+		if req.Routes != nil {
+			st.routes = append([]schemas.ServiceRoute(nil), req.Routes...)
+		}
+		if req.DefaultServiceID != "" {
+			st.defaultServiceID = req.DefaultServiceID
+		}
+		if req.DefaultUpstream != "" {
+			st.defaultUpstream = req.DefaultUpstream
 		}
 		if req.ListenAddr != "" {
 			st.listenAddr = req.ListenAddr

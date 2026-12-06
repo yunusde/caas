@@ -77,6 +77,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/services", s.handleListServices)
 	s.mux.HandleFunc("POST /api/v1/services", s.handleCreateService)
+	s.mux.HandleFunc("DELETE /api/v1/services/{id}", s.handleDeleteService)
 
 	s.mux.HandleFunc("GET /api/v1/endpoints", s.handleListEndpoints)
 	s.mux.HandleFunc("GET /api/v1/endpoints/{id}", s.handleGetEndpoint)
@@ -294,6 +295,15 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, svc)
+}
+
+func (s *Server) handleDeleteService(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.lifecycle.DeleteService(r.Context(), id); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleListEndpoints(w http.ResponseWriter, r *http.Request) {

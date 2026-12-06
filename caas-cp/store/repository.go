@@ -21,6 +21,7 @@ type Repository interface {
 
 	// Services
 	UpsertService(ctx context.Context, svc schemas.ServiceRoute) error
+	DeleteService(ctx context.Context, serviceID string) error
 	ListServices(ctx context.Context) ([]schemas.ServiceRoute, error)
 
 	// Cache Rules
