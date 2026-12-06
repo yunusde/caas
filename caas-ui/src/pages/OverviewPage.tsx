@@ -8,12 +8,14 @@ import {
   FlaskConical,
   Gauge,
   HardDriveDownload,
+  Loader2,
   Radio,
   Server,
   ShieldAlert,
   Sparkles,
   Timer,
   TrendingDown,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -32,11 +34,12 @@ import {
   YAxis,
 } from 'recharts';
 import type { EndpointLookup } from '../App';
-import { DEFAULT_CACHE_BENEFITS } from '../api/client';
+import { api, DEFAULT_CACHE_BENEFITS } from '../api/client';
 import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
 import { AuthSafetyBadge, MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   formatBytes,
   formatDuration,
@@ -64,6 +67,7 @@ interface OverviewPageProps {
   breakerEvents: CircuitBreakerEvent[];
   trendHistory: OverviewTrendPoint[];
   loading: boolean;
+  onRefresh: () => Promise<void>;
   onNavigate: (tab: NavTab) => void;
   onInspectEndpoint: (target: EndpointLookup) => void;
 }
@@ -75,11 +79,42 @@ export function OverviewPage({
   breakerEvents,
   trendHistory,
   loading,
+  onRefresh,
   onNavigate,
   onInspectEndpoint,
 }: OverviewPageProps) {
   const { isDark } = useTheme();
+  const { notify } = useToast();
   const [chartMode, setChartMode] = useState<'trend' | 'rules'>('trend');
+  const [breakerTab, setBreakerTab] = useState<'active' | 'history'>('active');
+  const [dismissingId, setDismissingId] = useState<string | null>(null);
+  const [dismissingAll, setDismissingAll] = useState(false);
+
+  const handleDismissAlert = async (ev: CircuitBreakerEvent) => {
+    setDismissingId(ev.id);
+    try {
+      await api.dismissBreakerEvent(ev.id);
+      notify('info', 'Circuit-breaker alert dismissed', `${ev.service_id} ${ev.route_template}`);
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to dismiss alert', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDismissingId(null);
+    }
+  };
+
+  const handleDismissAllAlerts = async () => {
+    setDismissingAll(true);
+    try {
+      await api.dismissAllBreakerEvents();
+      notify('info', 'All circuit-breaker alerts dismissed');
+      await onRefresh();
+    } catch (err) {
+      notify('error', 'Failed to dismiss alerts', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDismissingAll(false);
+    }
+  };
 
   const gridColor = isDark ? '#1e293b' : '#e2e8f0';
   const axisStroke = isDark ? '#334155' : '#cbd5e1';
@@ -101,6 +136,12 @@ export function OverviewPage({
         boxShadow: '0 10px 15px -3px rgb(15 23 42 / 0.1)',
       };
 
+  const ruleById = useMemo(() => {
+    const map = new Map<string, RuleWithStats>();
+    for (const r of rules) map.set(r.rule.rule_id, r);
+    return map;
+  }, [rules]);
+
   const mergedBreakerEvents = useMemo(() => {
     const map = new Map<string, CircuitBreakerEvent>();
     for (const ev of breakerEvents) map.set(ev.id, ev);
@@ -109,6 +150,24 @@ export function OverviewPage({
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
     );
   }, [breakerEvents, overview]);
+
+  // Active alerts: latest circuit-breaker event for rules still sitting demoted in shadow/paused.
+  const activeBreakerEvents = useMemo(() => {
+    const seenRules = new Set<string>();
+    const active: CircuitBreakerEvent[] = [];
+    for (const ev of mergedBreakerEvents) {
+      if (seenRules.has(ev.rule_id)) continue;
+      const current = ruleById.get(ev.rule_id);
+      if (current && current.rule.phase !== 'live' && Boolean(current.rule.status_reason)) {
+        seenRules.add(ev.rule_id);
+        active.push(ev);
+      }
+    }
+    return active;
+  }, [mergedBreakerEvents, ruleById]);
+
+  const activeEventIds = useMemo(() => new Set(activeBreakerEvents.map((e) => e.id)), [activeBreakerEvents]);
+  const displayedBreakerEvents = breakerTab === 'active' ? activeBreakerEvents : mergedBreakerEvents;
 
   const ruleHitsData = useMemo(() => {
     return rules
@@ -316,7 +375,7 @@ export function OverviewPage({
         </div>
 
         {/* Untapped Cache Potential Callout */}
-        {benefits.potential_suggestions_count > 0 && (
+        {benefits.potential_suggestions_count > 0 && (stats.pending_suggestions > 0 || stats.shadow_rules_count > 0) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200/90 bg-sky-50/90 px-4 py-3 dark:border-sky-500/30 dark:bg-sky-950/35">
             <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-sky-600 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
@@ -331,7 +390,12 @@ export function OverviewPage({
                   <strong className="font-mono text-slate-900 dark:text-white">
                     {benefits.potential_suggestions_count}
                   </strong>{' '}
-                  pending/shadow {benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'} could eliminate an extra{' '}
+                  {stats.pending_suggestions > 0 && stats.shadow_rules_count > 0
+                    ? `pending/shadow ${benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'}`
+                    : stats.pending_suggestions > 0
+                      ? `pending ${benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'}`
+                      : `shadow ${benefits.potential_suggestions_count === 1 ? 'rule' : 'rules'}`}{' '}
+                  could eliminate an extra{' '}
                   <strong className="font-mono text-sky-700 dark:text-sky-300">
                     ~{benefits.potential_saved_req_per_min.toFixed(1)} req/min
                   </strong>{' '}
@@ -343,14 +407,25 @@ export function OverviewPage({
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('suggestions')}
-              className="btn-primary shrink-0 !py-1.5 text-[11px]"
-            >
-              Review Suggestions
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            {stats.pending_suggestions > 0 ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('suggestions')}
+                className="btn-primary shrink-0 !py-1.5 text-[11px]"
+              >
+                Review Suggestions
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('shadow')}
+                className="btn-primary shrink-0 !py-1.5 text-[11px]"
+              >
+                Review Shadow Rules
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -416,9 +491,9 @@ export function OverviewPage({
           onClick={() => onNavigate('suggestions')}
         />
         <PipelinePill
-          label="Breaker Demotions"
-          count={mergedBreakerEvents.length}
-          color={mergedBreakerEvents.length > 0 ? 'rose' : 'slate'}
+          label="Active Breaker Alerts"
+          count={activeBreakerEvents.length}
+          color={activeBreakerEvents.length > 0 ? 'rose' : 'slate'}
           icon={ShieldAlert}
           onClick={() => onNavigate('shadow')}
         />
@@ -592,7 +667,7 @@ export function OverviewPage({
           <div className="flex items-center gap-2.5">
             <div
               className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
-                mergedBreakerEvents.length > 0
+                activeBreakerEvents.length > 0
                   ? 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-400'
                   : 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400'
               }`}
@@ -606,14 +681,54 @@ export function OverviewPage({
               </p>
             </div>
           </div>
-          {mergedBreakerEvents.length > 0 && (
-            <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300">
-              {mergedBreakerEvents.length} {mergedBreakerEvents.length === 1 ? 'event' : 'events'}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {mergedBreakerEvents.length > 0 && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-surface-850 p-0.5 text-[11px] dark:border-slate-800 dark:bg-surface-950">
+                <button
+                  type="button"
+                  onClick={() => setBreakerTab('active')}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    breakerTab === 'active'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100 dark:shadow-none'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Active ({activeBreakerEvents.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBreakerTab('history')}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    breakerTab === 'history'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100 dark:shadow-none'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  History ({mergedBreakerEvents.length})
+                </button>
+              </div>
+            )}
+            {activeBreakerEvents.length > 0 && (
+              <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300">
+                {activeBreakerEvents.length} active
+              </span>
+            )}
+            {mergedBreakerEvents.length > 0 && (
+              <button
+                type="button"
+                disabled={dismissingAll || dismissingId !== null}
+                onClick={() => void handleDismissAllAlerts()}
+                className="btn-ghost !py-1 text-[11px] text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
+                title="Dismiss all circuit-breaker alerts"
+              >
+                {dismissingAll ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
+                Dismiss All
+              </button>
+            )}
+          </div>
         </div>
 
-        {mergedBreakerEvents.length === 0 ? (
+        {displayedBreakerEvents.length === 0 ? (
           <div className="px-5 py-8 text-center">
             <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
               All Live rules operating within canary drift guardrails
@@ -621,54 +736,105 @@ export function OverviewPage({
             <p className="mt-1 text-[11px] text-slate-500">
               If an upstream endpoint changes behavior unexpectedly, CaaS automatically demotes the rule back to Shadow and surfaces an alert here.
             </p>
+            {mergedBreakerEvents.length > 0 && breakerTab === 'active' && (
+              <button
+                type="button"
+                onClick={() => setBreakerTab('history')}
+                className="mt-3 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline dark:text-sky-400"
+              >
+                View {mergedBreakerEvents.length} resolved past {mergedBreakerEvents.length === 1 ? 'event' : 'events'} →
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
-            {mergedBreakerEvents.slice(0, 10).map((ev) => (
-              <div
-                key={ev.id}
-                className="flex flex-wrap items-center justify-between gap-4 bg-rose-50/50 px-5 py-3.5 transition hover:bg-rose-50 dark:bg-rose-950/10 dark:hover:bg-rose-950/20"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ServiceBadge serviceId={ev.service_id} />
+            {displayedBreakerEvents.slice(0, 10).map((ev) => {
+              const isActive = activeEventIds.has(ev.id);
+              const currentRule = ruleById.get(ev.rule_id)?.rule;
+              const isNowLive = currentRule?.phase === 'live';
+
+              return (
+                <div
+                  key={ev.id}
+                  className={`flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition ${
+                    isActive
+                      ? 'bg-rose-50/50 hover:bg-rose-50 dark:bg-rose-950/10 dark:hover:bg-rose-950/20'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ServiceBadge serviceId={ev.service_id} />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onInspectEndpoint({
+                            serviceId: ev.service_id,
+                            routeTemplate: ev.route_template,
+                          })
+                        }
+                        className="font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                        title="Inspect endpoint details"
+                      >
+                        {ev.route_template}
+                      </button>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                          isActive
+                            ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300'
+                            : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {ev.from_phase}
+                        <ArrowRight className="h-2.5 w-2.5" />
+                        {ev.to_phase}
+                      </span>
+                      {!isActive && (
+                        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          {isNowLive ? 'Resolved · Now Live' : 'Resolved'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300">
+                      Reason: <span className="font-mono text-amber-700 dark:text-amber-300">{ev.reason}</span> · Observed drift{' '}
+                      <span
+                        className={`font-mono font-semibold ${
+                          isActive ? 'text-rose-700 dark:text-rose-300' : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {formatRatePct(ev.drift_rate)}
+                      </span>{' '}
+                      across <span className="font-mono text-slate-900 dark:text-slate-200">{ev.sample_count}</span> canary samples
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        onInspectEndpoint({
-                          serviceId: ev.service_id,
-                          routeTemplate: ev.route_template,
-                        })
-                      }
-                      className="font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                      title="Inspect endpoint details"
+                      onClick={() => onNavigate(isNowLive ? 'live' : 'shadow')}
+                      className="btn-secondary !py-1 text-[11px]"
                     >
-                      {ev.route_template}
+                      {isNowLive ? 'View in Live' : 'Inspect in Shadow'}
                     </button>
-                    <span className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
-                      {ev.from_phase}
-                      <ArrowRight className="h-2.5 w-2.5" />
-                      {ev.to_phase}
-                    </span>
+                    <button
+                      type="button"
+                      disabled={dismissingId === ev.id || dismissingAll}
+                      onClick={() => void handleDismissAlert(ev)}
+                      className="btn-ghost !px-2 !py-1 text-[11px] text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
+                      title="Dismiss this alert"
+                      aria-label={`Dismiss alert for ${ev.route_template}`}
+                    >
+                      {dismissingId === ev.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <X className="h-3.5 w-3.5" />
+                      )}
+                      Dismiss
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-700 dark:text-slate-300">
-                    Reason: <span className="font-mono text-amber-700 dark:text-amber-300">{ev.reason}</span> · Observed drift{' '}
-                    <span className="font-mono font-semibold text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</span> across{' '}
-                    <span className="font-mono text-slate-900 dark:text-slate-200">{ev.sample_count}</span> canary samples
-                  </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('shadow')}
-                    className="btn-secondary !py-1 text-[11px]"
-                  >
-                    Inspect in Shadow
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -89,6 +89,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/rules/{id}/purge", s.handlePurgeRule)
 
 	s.mux.HandleFunc("GET /api/v1/circuit-breaker/events", s.handleListBreakerEvents)
+	s.mux.HandleFunc("DELETE /api/v1/circuit-breaker/events", s.handleClearBreakerEvents)
+	s.mux.HandleFunc("DELETE /api/v1/circuit-breaker/events/{id}", s.handleDeleteBreakerEvent)
 
 	// Observability
 	s.mux.Handle("GET /metrics", promhttp.Handler())
@@ -451,6 +453,23 @@ func (s *Server) handleListBreakerEvents(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, schemas.ListBreakerEventsResponse{Events: events})
+}
+
+func (s *Server) handleDeleteBreakerEvent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.repo.DeleteBreakerEvent(r.Context(), id); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleClearBreakerEvents(w http.ResponseWriter, r *http.Request) {
+	if err := s.repo.ClearBreakerEvents(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- Static SPA Fallback ---

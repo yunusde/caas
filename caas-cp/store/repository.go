@@ -52,4 +52,6 @@ type Repository interface {
 	// Circuit-Breaker Audit Events
 	RecordBreakerEvent(ctx context.Context, ev schemas.CircuitBreakerEvent) error
 	ListBreakerEvents(ctx context.Context, limit int) ([]schemas.CircuitBreakerEvent, error)
+	DeleteBreakerEvent(ctx context.Context, id string) error
+	ClearBreakerEvents(ctx context.Context) error
 }

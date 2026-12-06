@@ -264,6 +264,20 @@ export function EndpointDetailDrawer({
     }
   };
 
+  const handleDismissBreaker = async (evId: string) => {
+    setBusyAction(`dismiss:${evId}`);
+    try {
+      await api.dismissBreakerEvent(evId);
+      notify('info', 'Circuit-breaker alert dismissed');
+      await loadDetail(endpointId, true);
+      onActionComplete?.();
+    } catch (err) {
+      notify('error', 'Failed to dismiss alert', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-slate-950/45 backdrop-blur-sm dark:bg-black/60"
@@ -916,7 +930,22 @@ export function EndpointDetailDrawer({
                             drift <strong className="font-mono text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</strong> ({ev.sample_count} samples)
                           </span>
                         </div>
-                        <span className="text-[11px] text-slate-500">{formatRelativeTime(ev.timestamp)}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-500">{formatRelativeTime(ev.timestamp)}</span>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleDismissBreaker(ev.id)}
+                            className="btn-ghost !px-1.5 !py-0.5 text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-300"
+                            title="Dismiss alert"
+                          >
+                            {busyAction === `dismiss:${ev.id}` ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <X className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

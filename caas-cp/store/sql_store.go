@@ -1170,6 +1170,30 @@ func (s *SQLStore) ListBreakerEvents(ctx context.Context, limit int) ([]schemas.
 	return out, rows.Err()
 }
 
+func (s *SQLStore) DeleteBreakerEvent(ctx context.Context, id string) error {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	q := s.rebind(`DELETE FROM circuit_breaker_events WHERE id = ?`)
+	res, err := s.db.ExecContext(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) ClearBreakerEvents(ctx context.Context) error {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	_, err := s.db.ExecContext(ctx, `DELETE FROM circuit_breaker_events`)
+	return err
+}
+
 // --- Helpers ---
 
 func formatTime(t time.Time) string {

@@ -119,7 +119,17 @@ function DashboardShell() {
   const pendingCount = overview?.pending_suggestions ?? suggestions.filter((s) => s.status === 'pending').length;
   const shadowCount = overview?.shadow_rules_count ?? rules.filter((r) => r.rule.phase === 'shadow').length;
   const liveCount = overview?.live_rules_count ?? rules.filter((r) => r.rule.phase === 'live').length;
-  const breakerCount = Math.max(breakerEvents.length, overview?.recent_breaker_events.length ?? 0);
+
+  // Count only rules currently demoted by the circuit breaker (still in shadow/paused with a status_reason).
+  const activeBreakerRuleIds = new Set(
+    rules
+      .filter((r) => r.rule.phase !== 'live' && Boolean(r.rule.status_reason))
+      .map((r) => r.rule.rule_id),
+  );
+  const allBreakerEvents = [...breakerEvents, ...(overview?.recent_breaker_events ?? [])];
+  const breakerCount = new Set(
+    allBreakerEvents.filter((ev) => activeBreakerRuleIds.has(ev.rule_id)).map((ev) => ev.rule_id),
+  ).size;
 
   const handleInspectEndpoint = useCallback(
     (target: EndpointLookup) => {
@@ -405,6 +415,7 @@ function DashboardShell() {
               breakerEvents={breakerEvents}
               trendHistory={trendHistory}
               loading={loading}
+              onRefresh={refresh}
               onNavigate={setActiveTab}
               onInspectEndpoint={handleInspectEndpoint}
             />

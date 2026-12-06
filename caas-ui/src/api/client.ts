@@ -263,4 +263,16 @@ export const api = {
     const data = await request<ListBreakerEventsResponse>('/api/v1/circuit-breaker/events');
     return data.events ?? [];
   },
+
+  dismissBreakerEvent(id: string): Promise<void> {
+    return request<void>(`/api/v1/circuit-breaker/events/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  dismissAllBreakerEvents(): Promise<void> {
+    return request<void>('/api/v1/circuit-breaker/events', {
+      method: 'DELETE',
+    });
+  },
 };
