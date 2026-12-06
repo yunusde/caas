@@ -205,6 +205,12 @@ export function ShadowPage({
             const accuracyPct = totalSamples > 0 ? stats.shadow_accuracy * 100 : 0;
             const busy = busyMap[rule.rule_id];
             const isDemoted = Boolean(rule.status_reason);
+            const hasEnoughSamples = totalSamples >= 10;
+            const hasHighAccuracy = stats.shadow_accuracy >= 0.95;
+            const isReadyToPromote = hasEnoughSamples && hasHighAccuracy;
+            const notReadyReason = !hasEnoughSamples
+              ? `Needs at least 10 shadow samples (${totalSamples}/10 collected)`
+              : `Shadow accuracy is ${accuracyPct.toFixed(1)}% (recommended ≥95%)`;
 
             const barColor =
               totalSamples === 0
@@ -250,6 +256,18 @@ export function ShadowPage({
                     </button>
                     <ServiceBadge serviceId={rule.service_id} />
                     <PhaseBadge phase={rule.phase} />
+                    {isReadyToPromote ? (
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
+                        Ready
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                        title={notReadyReason}
+                      >
+                        {!hasEnoughSamples ? `${totalSamples}/10 samples` : `${accuracyPct.toFixed(1)}% < 95%`}
+                      </span>
+                    )}
                     <span className="font-mono text-[10px] text-slate-500">v{rule.version}</span>
                   </div>
 
@@ -318,14 +336,23 @@ export function ShadowPage({
                       type="button"
                       disabled={Boolean(busy)}
                       onClick={() => handlePromote(item)}
-                      className="btn-emerald"
+                      className={
+                        isReadyToPromote
+                          ? 'btn-emerald'
+                          : 'btn-secondary border-dashed text-slate-600 hover:border-amber-300 hover:text-amber-800 dark:text-slate-400 dark:hover:border-amber-500/45 dark:hover:text-amber-200'
+                      }
+                      title={
+                        isReadyToPromote
+                          ? 'Promote validated rule to Live caching'
+                          : `${notReadyReason}. Click to promote anyway.`
+                      }
                     >
                       {busy === 'promote' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Rocket className="h-3.5 w-3.5" />
                       )}
-                      Promote to Live
+                      {isReadyToPromote ? 'Promote to Live' : 'Force Promote'}
                     </button>
                   </div>
                 </div>
