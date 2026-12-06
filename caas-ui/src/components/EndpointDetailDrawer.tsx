@@ -835,7 +835,18 @@ export function EndpointDetailDrawer({
               )}
 
               {/* Linked Active Rule */}
-              {ruleWithStats && (
+              {ruleWithStats && (() => {
+                const shadowSamples = ruleWithStats.stats.shadow_match + ruleWithStats.stats.shadow_mismatch;
+                const shadowAccuracyPct = shadowSamples > 0 ? ruleWithStats.stats.shadow_accuracy * 100 : 0;
+                const isShadow = ruleWithStats.rule.phase === 'shadow';
+                const hasEnoughSamples = shadowSamples >= 10;
+                const hasHighAccuracy = ruleWithStats.stats.shadow_accuracy >= 0.95;
+                const isReadyToPromote = !isShadow || (hasEnoughSamples && hasHighAccuracy);
+                const notReadyReason = !hasEnoughSamples
+                  ? `Needs at least 10 shadow samples (${shadowSamples}/10 collected)`
+                  : `Shadow accuracy is ${shadowAccuracyPct.toFixed(1)}% (recommended ≥95%)`;
+
+                return (
                 <div className="card p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -844,9 +855,23 @@ export function EndpointDetailDrawer({
                         Active Cache Rule (v{ruleWithStats.rule.version} · epoch {ruleWithStats.rule.purge_epoch})
                       </h3>
                       <PhaseBadge phase={ruleWithStats.rule.phase} />
+                      {isShadow && (
+                        isReadyToPromote ? (
+                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
+                            Ready
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                            title={notReadyReason}
+                          >
+                            {!hasEnoughSamples ? `${shadowSamples}/10 samples` : `${shadowAccuracyPct.toFixed(1)}% < 95%`}
+                          </span>
+                        )
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      {ruleWithStats.rule.phase === 'shadow' && (
+                      {isShadow && (
                         <button
                           type="button"
                           disabled={busyAction !== null}
@@ -882,14 +907,23 @@ export function EndpointDetailDrawer({
                           type="button"
                           disabled={busyAction !== null}
                           onClick={handlePromoteRule}
-                          className="btn-emerald !py-1 text-[11px]"
+                          className={
+                            isReadyToPromote
+                              ? 'btn-emerald !py-1 text-[11px]'
+                              : 'btn-secondary !py-1 text-[11px] border-dashed text-slate-600 hover:border-amber-300 hover:text-amber-800 dark:text-slate-400 dark:hover:border-amber-500/45 dark:hover:text-amber-200'
+                          }
+                          title={
+                            isReadyToPromote
+                              ? 'Promote rule to Live caching'
+                              : `${notReadyReason}. Click to promote anyway.`
+                          }
                         >
                           {busyAction === 'promote' ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
                             <Rocket className="h-3 w-3" />
                           )}
-                          Promote to Live
+                          {isReadyToPromote ? 'Promote to Live' : 'Force Promote'}
                         </button>
                       )}
                       {ruleWithStats.rule.phase === 'live' && (
@@ -1013,7 +1047,8 @@ export function EndpointDetailDrawer({
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Endpoint Circuit-Breaker History */}
               {breakerEvents.length > 0 && (
