@@ -17,6 +17,18 @@ var (
 		Buckets: []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000},
 	}, []string{"service", "method", "route", "phase", "result"})
 
+	UpstreamDurationMS = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "caas_proxy_upstream_duration_ms",
+		Help:    "Upstream roundtrip duration in milliseconds (excluding proxy layer overhead)",
+		Buckets: []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000},
+	}, []string{"service", "method", "route", "phase", "result"})
+
+	ProxyOverheadMS = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "caas_proxy_overhead_ms",
+		Help:    "Proxy layer processing overhead in milliseconds (total proxy duration minus upstream duration, or full serve time on cache hits)",
+		Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100},
+	}, []string{"service", "method", "route", "phase", "result"})
+
 	ShadowComparisonsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "caas_proxy_shadow_comparisons_total",
 		Help: "Shadow mode cache-vs-upstream comparisons",

@@ -335,6 +335,63 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Proxy Layer Overhead (p50 & p95)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, result) (rate(caas_proxy_overhead_ms_bucket[1m])))",
+          "legendFormat": "p95 overhead ({{result}})"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.50, sum by (le, result) (rate(caas_proxy_overhead_ms_bucket[1m])))",
+          "legendFormat": "p50 overhead ({{result}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "fillOpacity": 12, "lineWidth": 2 }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "End-to-End vs Upstream Latency (p50)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(caas_proxy_request_duration_ms_bucket[1m])))",
+          "legendFormat": "Total Proxy p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(caas_proxy_upstream_duration_ms_bucket[1m])))",
+          "legendFormat": "Upstream Only p50"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(caas_proxy_overhead_ms_bucket[1m])))",
+          "legendFormat": "Proxy Layer Cost p50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "fillOpacity": 10, "lineWidth": 2 }
+        },
+        "overrides": []
+      }
     }
   ]
 }

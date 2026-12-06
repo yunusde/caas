@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  AlertOctagon,
   Box,
   Compass,
   FlaskConical,
+  History,
   LayoutDashboard,
   Moon,
   Pause,
@@ -22,9 +24,11 @@ import type {
   EndpointProfile,
   OverviewStats,
   RuleWithStats,
+  RulesetHistoryEntry,
   ServiceRoute,
   Suggestion,
 } from './api/types';
+import { EmergencyPauseModal } from './components/EmergencyPauseModal';
 import { EndpointDetailDrawer } from './components/EndpointDetailDrawer';
 import { ErrorBanner } from './components/States';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
@@ -33,6 +37,7 @@ import { usePolling } from './hooks/usePolling';
 import { EndpointsPage } from './pages/EndpointsPage';
 import { LiveRulesPage } from './pages/LiveRulesPage';
 import { OverviewPage, type NavTab, type OverviewTrendPoint } from './pages/OverviewPage';
+import { RulesetHistoryPage } from './pages/RulesetHistoryPage';
 import { ShadowPage } from './pages/ShadowPage';
 import { SuggestionsPage } from './pages/SuggestionsPage';
 import { formatClockTime } from './utils/format';
@@ -51,6 +56,7 @@ interface DashboardSnapshot {
   suggestions: Suggestion[];
   rules: RuleWithStats[];
   rulesetVersion: number;
+  rulesetHistory: RulesetHistoryEntry[];
   breakerEvents: CircuitBreakerEvent[];
 }
 
@@ -61,15 +67,17 @@ function DashboardShell() {
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [trendHistory, setTrendHistory] = useState<OverviewTrendPoint[]>([]);
   const [inspectedEndpointId, setInspectedEndpointId] = useState<string | null>(null);
+  const [emergencyPauseOpen, setEmergencyPauseOpen] = useState(false);
 
   const fetchSnapshot = useCallback(async (): Promise<DashboardSnapshot> => {
-    const [overview, services, endpoints, suggestions, rulesRes, breakerEvents] = await Promise.all([
+    const [overview, services, endpoints, suggestions, rulesRes, breakerEvents, historyRes] = await Promise.all([
       api.getOverview(),
       api.getServices(),
       api.getEndpoints(),
       api.getSuggestions(),
       api.getRules(),
       api.getBreakerEvents(),
+      api.getRulesetHistory({ limit: 150 }),
     ]);
 
     return {
@@ -79,6 +87,7 @@ function DashboardShell() {
       suggestions,
       rules: rulesRes.rules,
       rulesetVersion: rulesRes.ruleset_version,
+      rulesetHistory: historyRes.entries,
       breakerEvents,
     };
   }, []);
@@ -114,6 +123,7 @@ function DashboardShell() {
   const suggestions = data?.suggestions ?? [];
   const rules = data?.rules ?? [];
   const rulesetVersion = data?.rulesetVersion ?? 0;
+  const rulesetHistory = data?.rulesetHistory ?? [];
   const breakerEvents = data?.breakerEvents ?? [];
 
   const pendingCount = overview?.pending_suggestions ?? suggestions.filter((s) => s.status === 'pending').length;
@@ -180,6 +190,7 @@ function DashboardShell() {
     { id: 'shadow', label: 'Shadow Validation', icon: FlaskConical, badge: shadowCount, badgeTone: 'indigo' },
     { id: 'live', label: 'Live Rules', icon: Radio, badge: liveCount, badgeTone: 'emerald' },
     { id: 'endpoints', label: 'Endpoints Explorer', icon: Compass, badge: endpoints.length, badgeTone: 'slate' },
+    { id: 'history', label: 'Ruleset History', icon: History, badge: rulesetHistory.length, badgeTone: 'slate' },
   ];
 
   const isConnected = error === null && (data !== null || loading);
@@ -269,13 +280,18 @@ function DashboardShell() {
 
         {/* Sidebar Footer */}
         <div className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-          <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className="flex w-full items-center justify-between rounded-md py-0.5 text-left transition hover:text-sky-600 dark:hover:text-sky-300"
+            title="View Ruleset History"
+          >
             <span className="flex items-center gap-1.5">
               <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               Ruleset Version
             </span>
             <span className="font-mono font-semibold text-slate-900 dark:text-slate-200">v{rulesetVersion}</span>
-          </div>
+          </button>
           <div className="mt-1.5 flex items-center justify-between">
             <span>Connected Proxies</span>
             <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300">
@@ -311,9 +327,14 @@ function DashboardShell() {
                 {isConnected ? 'Control Plane Online' : 'Disconnected'}
               </span>
 
-              <span className="hidden rounded-full border border-slate-200 bg-surface-850 px-2.5 py-1 font-mono text-[11px] text-slate-600 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 sm:inline-flex">
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className="hidden rounded-full border border-slate-200 bg-surface-850 px-2.5 py-1 font-mono text-[11px] text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-sky-500/40 dark:hover:text-sky-300 sm:inline-flex"
+                title="View Ruleset History"
+              >
                 Ruleset v{rulesetVersion}
-              </span>
+              </button>
 
               {lastUpdated && (
                 <span className="hidden text-[11px] text-slate-500 md:inline">
@@ -322,8 +343,27 @@ function DashboardShell() {
               )}
             </div>
 
-            {/* Theme, Polling & Refresh Controls */}
+            {/* Emergency Kill-Switch, Theme, Polling & Refresh Controls */}
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={liveCount + shadowCount === 0}
+                onClick={() => setEmergencyPauseOpen(true)}
+                className="btn !py-1.5 text-[11px] border border-rose-300 bg-rose-50 font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-500/45 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
+                title={
+                  liveCount + shadowCount > 0
+                    ? `Emergency pause all ${liveCount + shadowCount} active rules`
+                    : 'No active rules to pause'
+                }
+              >
+                <AlertOctagon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Pause All</span>
+                {liveCount + shadowCount > 0 && (
+                  <span className="rounded bg-rose-200/80 px-1 py-0.2 font-mono text-[10px] text-rose-900 dark:bg-rose-500/30 dark:text-rose-100">
+                    {liveCount + shadowCount}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -460,6 +500,15 @@ function DashboardShell() {
               onInspectEndpoint={handleInspectEndpoint}
             />
           )}
+
+          {activeTab === 'history' && (
+            <RulesetHistoryPage
+              entries={rulesetHistory}
+              rulesetVersion={rulesetVersion}
+              loading={loading}
+              onInspectEndpoint={handleInspectEndpoint}
+            />
+          )}
         </main>
       </div>
 
@@ -467,6 +516,15 @@ function DashboardShell() {
         endpointId={inspectedEndpointId}
         onClose={() => setInspectedEndpointId(null)}
         onActionComplete={() => {
+          void refresh();
+        }}
+      />
+
+      <EmergencyPauseModal
+        open={emergencyPauseOpen}
+        rules={rules}
+        onClose={() => setEmergencyPauseOpen(false)}
+        onPaused={() => {
           void refresh();
         }}
       />

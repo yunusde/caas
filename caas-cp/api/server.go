@@ -82,6 +82,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/rules", s.handleListRules)
 	s.mux.HandleFunc("POST /api/v1/rules", s.handleCreateRule)
+	s.mux.HandleFunc("POST /api/v1/rules/pause-all", s.handlePauseAllRules)
 	s.mux.HandleFunc("PATCH /api/v1/rules/{id}", s.handleUpdateRule)
 	s.mux.HandleFunc("DELETE /api/v1/rules/{id}", s.handleDeleteRule)
 	s.mux.HandleFunc("POST /api/v1/rules/{id}/promote", s.handlePromoteRule)
@@ -91,6 +92,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/circuit-breaker/events", s.handleListBreakerEvents)
 	s.mux.HandleFunc("DELETE /api/v1/circuit-breaker/events", s.handleClearBreakerEvents)
 	s.mux.HandleFunc("DELETE /api/v1/circuit-breaker/events/{id}", s.handleDeleteBreakerEvent)
+
+	s.mux.HandleFunc("GET /api/v1/ruleset/history", s.handleListRulesetHistory)
 
 	// Observability
 	s.mux.Handle("GET /metrics", promhttp.Handler())
@@ -440,6 +443,20 @@ func (s *Server) handlePurgeRule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *Server) handlePauseAllRules(w http.ResponseWriter, r *http.Request) {
+	var req schemas.PauseAllRulesRequest
+	if err := decodeJSON(r, &req, true); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := s.lifecycle.PauseAllRules(r.Context(), req)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleListBreakerEvents(w http.ResponseWriter, r *http.Request) {
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -470,6 +487,24 @@ func (s *Server) handleClearBreakerEvents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListRulesetHistory(w http.ResponseWriter, r *http.Request) {
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	serviceID := r.URL.Query().Get("service_id")
+	ruleID := r.URL.Query().Get("rule_id")
+
+	resp, err := s.lifecycle.ListRulesetHistory(r.Context(), limit, serviceID, ruleID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // --- Static SPA Fallback ---

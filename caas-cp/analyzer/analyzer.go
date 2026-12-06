@@ -91,6 +91,7 @@ type endpointState struct {
 	statusCounts         map[int]int64
 
 	latencies       []int64
+	proxyOverheads  []float64
 	samplePathsSet  map[string]struct{}
 	samplePaths     []string
 	concreteKeys    map[string]*keyStabilityState
@@ -456,6 +457,15 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 		ep.latencies[int(ep.totalRequests-1)%maxLatencySamples] = ev.LatencyMS
 	}
 
+	// Track proxy layer overhead in a bounded ring when reported.
+	if ev.ProxyOverheadMS > 0 {
+		if len(ep.proxyOverheads) < maxLatencySamples {
+			ep.proxyOverheads = append(ep.proxyOverheads, ev.ProxyOverheadMS)
+		} else {
+			ep.proxyOverheads[int(ep.totalRequests-1)%maxLatencySamples] = ev.ProxyOverheadMS
+		}
+	}
+
 	// Track sample concrete paths.
 	if len(ep.samplePaths) < maxSamplePaths {
 		if _, exists := ep.samplePathsSet[path]; !exists {
@@ -644,6 +654,7 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 	}
 
 	latP50, latP95 := latencyPercentiles(ep.latencies)
+	overheadP50, overheadP95 := floatPercentiles(ep.proxyOverheads)
 	stabP10, stabP50, stabP90, hasClosed := computeStabilityQuantiles(ep)
 	authSafety, authNote, authBlockReason := classifyAuthSafety(ep, a.cfg.MinDistinctAuth)
 
@@ -666,6 +677,8 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		StabilityP90Seconds:    round2(stabP90),
 		LatencyP50MS:           round2(latP50),
 		LatencyP95MS:           round2(latP95),
+		ProxyOverheadP50MS:     round2(overheadP50),
+		ProxyOverheadP95MS:     round2(overheadP95),
 		RequestsPerMinute:      round2(rpm),
 		CacheableStatusRatio:   round4(cacheableRatio),
 		ErrorRate:              round4(errorRate),
@@ -1019,6 +1032,16 @@ func latencyPercentiles(samples []int64) (p50, p95 float64) {
 	for i, v := range samples {
 		vals[i] = float64(v)
 	}
+	sort.Float64s(vals)
+	return percentileFloat(vals, 0.50), percentileFloat(vals, 0.95)
+}
+
+func floatPercentiles(samples []float64) (p50, p95 float64) {
+	if len(samples) == 0 {
+		return 0, 0
+	}
+	vals := make([]float64, len(samples))
+	copy(vals, samples)
 	sort.Float64s(vals)
 	return percentileFloat(vals, 0.50), percentileFloat(vals, 0.95)
 }

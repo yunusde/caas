@@ -27,6 +27,7 @@ type Repository interface {
 	CreateRule(ctx context.Context, rule schemas.CacheRule) (int64, error)
 	UpdateRule(ctx context.Context, rule schemas.CacheRule) (int64, error)
 	DeleteRule(ctx context.Context, ruleID string) (int64, error)
+	PauseAllRules(ctx context.Context, serviceID, reason string) (int, int64, error)
 	GetRule(ctx context.Context, ruleID string) (*schemas.CacheRule, error)
 	GetRuleByEndpoint(ctx context.Context, serviceID, method, routeTemplate string) (*schemas.CacheRule, error)
 	ListRules(ctx context.Context, phase, serviceID string) ([]schemas.CacheRule, error)
@@ -54,4 +55,8 @@ type Repository interface {
 	ListBreakerEvents(ctx context.Context, limit int) ([]schemas.CircuitBreakerEvent, error)
 	DeleteBreakerEvent(ctx context.Context, id string) error
 	ClearBreakerEvents(ctx context.Context) error
+
+	// Ruleset Version History
+	RecordRulesetHistory(ctx context.Context, entry schemas.RulesetHistoryEntry) error
+	ListRulesetHistory(ctx context.Context, limit int, serviceID, ruleID string) ([]schemas.RulesetHistoryEntry, error)
 }

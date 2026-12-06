@@ -50,7 +50,7 @@ import {
   formatTimeSaved,
 } from '../utils/format';
 
-export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints';
+export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'history';
 
 export interface OverviewTrendPoint {
   time: string;
@@ -271,7 +271,7 @@ export function OverviewPage({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {/* 1. Upstream Traffic Reduced */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
@@ -370,6 +370,39 @@ export function OverviewPage({
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               Payload volume offloaded from upstream APIs
+            </p>
+          </div>
+
+          {/* 5. Proxy Layer Cost (Overhead) */}
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Proxy Layer Overhead</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">
+                <Gauge className="h-3.5 w-3.5" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-bold tracking-tight text-amber-700 dark:text-amber-300">
+                {benefits.avg_proxy_overhead_ms > 0 ? formatLatency(benefits.avg_proxy_overhead_ms) : '—'}
+              </span>
+              {benefits.avg_proxy_overhead_ms > 0 && (
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">p50</span>
+              )}
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {benefits.avg_proxy_overhead_ms > 0 ? (
+                <>
+                  p95{' '}
+                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                    {formatLatency(benefits.p95_proxy_overhead_ms)}
+                  </span>
+                  {hasBaselineLatency && benefits.avg_baseline_latency_ms > 0
+                    ? ` · ${((benefits.avg_proxy_overhead_ms / benefits.avg_baseline_latency_ms) * 100).toFixed(2)}% of upstream`
+                    : ' · added in front of upstream'}
+                </>
+              ) : (
+                'Added latency in front of upstream APIs'
+              )}
             </p>
           </div>
         </div>

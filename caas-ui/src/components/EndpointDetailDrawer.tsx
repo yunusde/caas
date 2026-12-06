@@ -419,13 +419,26 @@ export function EndpointDetailDrawer({
                   sub={`p90: ${formatDuration(ep.stability_p90_seconds)}`}
                 />
                 <MetricTile
-                  label="Latency p50 / p95"
+                  label="Upstream p50 / p95"
                   value={`${formatLatency(ep.latency_p50_ms)} / ${formatLatency(ep.latency_p95_ms)}`}
                   sub={`Avg ${formatBytes(ep.avg_response_bytes)}`}
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <MetricTile
+                  label="Proxy Cost p50 / p95"
+                  value={
+                    ep.proxy_overhead_p50_ms || ep.proxy_overhead_p95_ms
+                      ? `${formatLatency(ep.proxy_overhead_p50_ms)} / ${formatLatency(ep.proxy_overhead_p95_ms)}`
+                      : '—'
+                  }
+                  sub={
+                    ep.proxy_overhead_p50_ms && ep.latency_p50_ms > 0
+                      ? `${((ep.proxy_overhead_p50_ms / ep.latency_p50_ms) * 100).toFixed(2)}% of upstream`
+                      : 'Proxy layer overhead'
+                  }
+                />
                 <MetricTile label="Hash Changes" value={formatNumber(ep.hash_changes_observed)} sub="Mutations observed" />
                 <MetricTile label="Cacheable 2xx Ratio" value={formatRatePct(ep.cacheable_status_ratio)} />
                 <MetricTile label="Error Rate" value={formatRatePct(ep.error_rate)} />

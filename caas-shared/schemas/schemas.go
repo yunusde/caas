@@ -49,6 +49,7 @@ type TrafficEvent struct {
 	ResponseCacheCtl string            `json:"response_cache_control,omitempty"`
 	HasSetCookie     bool              `json:"has_set_cookie"`
 	LatencyMS        int64             `json:"latency_ms"`
+	ProxyOverheadMS  float64           `json:"proxy_overhead_ms,omitempty"`
 }
 
 type TrafficEventBatch struct {
@@ -155,6 +156,8 @@ type EndpointProfile struct {
 	StabilityP90Seconds    float64   `json:"stability_p90_seconds"`
 	LatencyP50MS           float64   `json:"latency_p50_ms"`
 	LatencyP95MS           float64   `json:"latency_p95_ms"`
+	ProxyOverheadP50MS     float64   `json:"proxy_overhead_p50_ms"`
+	ProxyOverheadP95MS     float64   `json:"proxy_overhead_p95_ms"`
 	RequestsPerMinute      float64   `json:"requests_per_minute"`
 	CacheableStatusRatio   float64   `json:"cacheable_status_ratio"`
 	ErrorRate              float64   `json:"error_rate"`
@@ -234,6 +237,29 @@ type CircuitBreakerEvent struct {
 	Timestamp     time.Time `json:"timestamp"`
 }
 
+// RulesetFieldChange captures a single field diff within a ruleset version transition.
+type RulesetFieldChange struct {
+	Field string `json:"field"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+}
+
+// RulesetHistoryEntry records what changed in a specific ruleset_version bump.
+type RulesetHistoryEntry struct {
+	ID             string               `json:"id"`
+	RulesetVersion int64                `json:"ruleset_version"`
+	Action         string               `json:"action"`
+	Actor          string               `json:"actor"`
+	RuleID         string               `json:"rule_id,omitempty"`
+	RuleVersion    int64                `json:"rule_version,omitempty"`
+	ServiceID      string               `json:"service_id,omitempty"`
+	Method         string               `json:"method,omitempty"`
+	RouteTemplate  string               `json:"route_template,omitempty"`
+	Summary        string               `json:"summary"`
+	Changes        []RulesetFieldChange `json:"changes,omitempty"`
+	Timestamp      time.Time            `json:"timestamp"`
+}
+
 // CacheBenefits summarizes realized and untapped caching impact across the API estate.
 type CacheBenefits struct {
 	UpstreamRequestsAvoided    int64   `json:"upstream_requests_avoided"`
@@ -243,6 +269,8 @@ type CacheBenefits struct {
 	AvgBaselineLatencyMS       float64 `json:"avg_baseline_latency_ms"`
 	AvgServedLatencyMS         float64 `json:"avg_served_latency_ms"`
 	LatencyReductionPct        float64 `json:"latency_reduction_pct"`
+	AvgProxyOverheadMS         float64 `json:"avg_proxy_overhead_ms"`
+	P95ProxyOverheadMS         float64 `json:"p95_proxy_overhead_ms"`
 	BandwidthSavedBytes        int64   `json:"bandwidth_saved_bytes"`
 	PotentialSavedReqPerMin    float64 `json:"potential_saved_req_per_min"`
 	PotentialTimeSavedMSPerMin float64 `json:"potential_time_saved_ms_per_min"`

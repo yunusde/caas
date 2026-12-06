@@ -107,6 +107,8 @@ export interface EndpointProfile {
   stability_p90_seconds: number;
   latency_p50_ms: number;
   latency_p95_ms: number;
+  proxy_overhead_p50_ms?: number;
+  proxy_overhead_p95_ms?: number;
   requests_per_minute: number;
   cacheable_status_ratio: number;
   error_rate: number;
@@ -163,6 +165,8 @@ export interface CacheBenefits {
   avg_baseline_latency_ms: number;
   avg_served_latency_ms: number;
   latency_reduction_pct: number;
+  avg_proxy_overhead_ms: number;
+  p95_proxy_overhead_ms: number;
   bandwidth_saved_bytes: number;
   potential_saved_req_per_min: number;
   potential_time_saved_ms_per_min: number;
@@ -293,6 +297,19 @@ export interface PurgeRuleResponse {
   ruleset_version: number;
 }
 
+export interface PauseAllRulesRequest {
+  service_id?: string;
+  reason?: string;
+}
+
+export interface PauseAllRulesResponse {
+  paused_count: number;
+  live_paused: number;
+  shadow_paused: number;
+  ruleset_version: number;
+  reason: string;
+}
+
 export interface ListServicesResponse {
   services: ServiceRoute[];
 }
@@ -312,4 +329,30 @@ export interface ListRulesResponse {
 
 export interface ListBreakerEventsResponse {
   events: CircuitBreakerEvent[];
+}
+
+export interface RulesetFieldChange {
+  field: string;
+  from?: string;
+  to?: string;
+}
+
+export interface RulesetHistoryEntry {
+  id: string;
+  ruleset_version: number;
+  action: string;
+  actor: string;
+  rule_id?: string;
+  rule_version?: number;
+  service_id?: string;
+  method?: string;
+  route_template?: string;
+  summary: string;
+  changes?: RulesetFieldChange[];
+  timestamp: string;
+}
+
+export interface ListRulesetHistoryResponse {
+  current_ruleset_version: number;
+  entries: RulesetHistoryEntry[];
 }

@@ -217,6 +217,8 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			stability_p90_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
 			latency_p50_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
 			latency_p95_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+			proxy_overhead_p50_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+			proxy_overhead_p95_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
 			requests_per_minute DOUBLE PRECISION NOT NULL DEFAULT 0,
 			cacheable_status_ratio DOUBLE PRECISION NOT NULL DEFAULT 0,
 			error_rate DOUBLE PRECISION NOT NULL DEFAULT 0,
@@ -265,6 +267,22 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			timestamp TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_cb_events_timestamp ON circuit_breaker_events (timestamp DESC)`,
+		`CREATE TABLE IF NOT EXISTS ruleset_history (
+			id TEXT PRIMARY KEY,
+			ruleset_version BIGINT NOT NULL,
+			action TEXT NOT NULL,
+			actor TEXT NOT NULL DEFAULT 'operator',
+			rule_id TEXT NOT NULL DEFAULT '',
+			rule_version BIGINT NOT NULL DEFAULT 0,
+			service_id TEXT NOT NULL DEFAULT '',
+			method TEXT NOT NULL DEFAULT '',
+			route_template TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			changes_json TEXT NOT NULL DEFAULT '[]',
+			timestamp TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ruleset_history_version ON ruleset_history (ruleset_version DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_ruleset_history_rule ON ruleset_history (rule_id, ruleset_version DESC)`,
 	}
 
 	for _, stmt := range ddl {
@@ -274,6 +292,9 @@ func (s *SQLStore) Init(ctx context.Context) error {
 	}
 
 	if err := s.migrateRuleStatsColumns(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateEndpointColumns(ctx); err != nil {
 		return err
 	}
 
@@ -301,6 +322,26 @@ func (s *SQLStore) migrateRuleStatsColumns(ctx context.Context) error {
 				continue
 			}
 			return fmt.Errorf("migrate rule_stats add column %s: %w", col, err)
+		}
+	}
+	return nil
+}
+
+// migrateEndpointColumns safely adds newer proxy-overhead columns to pre-existing endpoints tables.
+func (s *SQLStore) migrateEndpointColumns(ctx context.Context) error {
+	cols := []string{"proxy_overhead_p50_ms", "proxy_overhead_p95_ms"}
+	for _, col := range cols {
+		var stmt string
+		if s.dialect == dialectPostgres {
+			stmt = fmt.Sprintf("ALTER TABLE endpoints ADD COLUMN IF NOT EXISTS %s DOUBLE PRECISION NOT NULL DEFAULT 0", col)
+		} else {
+			stmt = fmt.Sprintf("ALTER TABLE endpoints ADD COLUMN %s DOUBLE PRECISION NOT NULL DEFAULT 0", col)
+		}
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			if s.dialect == dialectSQLite && isDuplicateColumnErr(err) {
+				continue
+			}
+			return fmt.Errorf("migrate endpoints add column %s: %w", col, err)
 		}
 	}
 	return nil
@@ -533,6 +574,55 @@ func (s *SQLStore) DeleteRule(ctx context.Context, ruleID string) (int64, error)
 		return 0, err
 	}
 	return ver, nil
+}
+
+func (s *SQLStore) PauseAllRules(ctx context.Context, serviceID, reason string) (int, int64, error) {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	now := formatTime(time.Now().UTC())
+	var res sql.Result
+	if serviceID != "" {
+		q := s.rebind(`
+			UPDATE rules
+			SET phase = ?, status_reason = ?, version = version + 1, updated_at = ?
+			WHERE phase != ? AND service_id = ?
+		`)
+		res, err = tx.ExecContext(ctx, q, schemas.PhasePaused, reason, now, schemas.PhasePaused, serviceID)
+	} else {
+		q := s.rebind(`
+			UPDATE rules
+			SET phase = ?, status_reason = ?, version = version + 1, updated_at = ?
+			WHERE phase != ?
+		`)
+		res, err = tx.ExecContext(ctx, q, schemas.PhasePaused, reason, now, schemas.PhasePaused)
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		var curVer int64
+		if err := tx.QueryRowContext(ctx, `SELECT int_val FROM caas_meta WHERE key = 'ruleset_version'`).Scan(&curVer); err != nil {
+			return 0, 0, err
+		}
+		return 0, curVer, nil
+	}
+
+	ver, err := s.bumpVersionTx(ctx, tx)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return int(affected), ver, nil
 }
 
 func (s *SQLStore) GetRule(ctx context.Context, ruleID string) (*schemas.CacheRule, error) {
@@ -792,9 +882,9 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			id, service_id, method, route_template, total_requests, distinct_keys,
 			distinct_auth_identities, auth_safety, auth_safety_note, hash_changes_observed,
 			stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
-			latency_p50_ms, latency_p95_ms, requests_per_minute, cacheable_status_ratio,
+			latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 			error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json, block_reason
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			total_requests = excluded.total_requests,
 			distinct_keys = excluded.distinct_keys,
@@ -807,6 +897,8 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			stability_p90_seconds = excluded.stability_p90_seconds,
 			latency_p50_ms = excluded.latency_p50_ms,
 			latency_p95_ms = excluded.latency_p95_ms,
+			proxy_overhead_p50_ms = excluded.proxy_overhead_p50_ms,
+			proxy_overhead_p95_ms = excluded.proxy_overhead_p95_ms,
 			requests_per_minute = excluded.requests_per_minute,
 			cacheable_status_ratio = excluded.cacheable_status_ratio,
 			error_rate = excluded.error_rate,
@@ -820,7 +912,8 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 		ep.ID, ep.ServiceID, ep.Method, ep.RouteTemplate, ep.TotalRequests, ep.DistinctKeys,
 		ep.DistinctAuthIdentities, ep.AuthSafety, ep.AuthSafetyNote, ep.HashChangesObserved,
 		ep.StabilityP10Seconds, ep.StabilityP50Seconds, ep.StabilityP90Seconds,
-		ep.LatencyP50MS, ep.LatencyP95MS, ep.RequestsPerMinute, ep.CacheableStatusRatio,
+		ep.LatencyP50MS, ep.LatencyP95MS, ep.ProxyOverheadP50MS, ep.ProxyOverheadP95MS,
+		ep.RequestsPerMinute, ep.CacheableStatusRatio,
 		ep.ErrorRate, ep.AvgResponseBytes, formatTime(ep.FirstSeen), formatTime(ep.LastSeen),
 		string(samplePathsJSON), ep.BlockReason,
 	)
@@ -835,7 +928,7 @@ func (s *SQLStore) GetEndpoint(ctx context.Context, id string) (*schemas.Endpoin
 		SELECT id, service_id, method, route_template, total_requests, distinct_keys,
 		       distinct_auth_identities, auth_safety, auth_safety_note, hash_changes_observed,
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
-		       latency_p50_ms, latency_p95_ms, requests_per_minute, cacheable_status_ratio,
+		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json, block_reason
 		FROM endpoints WHERE id = ?
 	`)
@@ -868,7 +961,7 @@ func (s *SQLStore) ListEndpoints(ctx context.Context, serviceID, authSafety stri
 		SELECT id, service_id, method, route_template, total_requests, distinct_keys,
 		       distinct_auth_identities, auth_safety, auth_safety_note, hash_changes_observed,
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
-		       latency_p50_ms, latency_p95_ms, requests_per_minute, cacheable_status_ratio,
+		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json, block_reason
 		FROM endpoints
 	`
@@ -901,7 +994,8 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 		&ep.ID, &ep.ServiceID, &ep.Method, &ep.RouteTemplate, &ep.TotalRequests, &ep.DistinctKeys,
 		&ep.DistinctAuthIdentities, &ep.AuthSafety, &ep.AuthSafetyNote, &ep.HashChangesObserved,
 		&ep.StabilityP10Seconds, &ep.StabilityP50Seconds, &ep.StabilityP90Seconds,
-		&ep.LatencyP50MS, &ep.LatencyP95MS, &ep.RequestsPerMinute, &ep.CacheableStatusRatio,
+		&ep.LatencyP50MS, &ep.LatencyP95MS, &ep.ProxyOverheadP50MS, &ep.ProxyOverheadP95MS,
+		&ep.RequestsPerMinute, &ep.CacheableStatusRatio,
 		&ep.ErrorRate, &ep.AvgResponseBytes, &firstSeen, &lastSeen, &samplePathsJSON, &ep.BlockReason,
 	)
 	if err != nil {
@@ -1192,6 +1286,100 @@ func (s *SQLStore) ClearBreakerEvents(ctx context.Context) error {
 
 	_, err := s.db.ExecContext(ctx, `DELETE FROM circuit_breaker_events`)
 	return err
+}
+
+// --- Ruleset Version History ---
+
+func (s *SQLStore) RecordRulesetHistory(ctx context.Context, entry schemas.RulesetHistoryEntry) error {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	changes := entry.Changes
+	if changes == nil {
+		changes = []schemas.RulesetFieldChange{}
+	}
+	changesJSON, err := json.Marshal(changes)
+	if err != nil {
+		return fmt.Errorf("marshal ruleset history changes: %w", err)
+	}
+	if entry.Actor == "" {
+		entry.Actor = "operator"
+	}
+
+	q := s.rebind(`
+		INSERT INTO ruleset_history (
+			id, ruleset_version, action, actor, rule_id, rule_version,
+			service_id, method, route_template, summary, changes_json, timestamp
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	_, err = s.db.ExecContext(ctx, q,
+		entry.ID, entry.RulesetVersion, entry.Action, entry.Actor,
+		entry.RuleID, entry.RuleVersion, entry.ServiceID, entry.Method,
+		entry.RouteTemplate, entry.Summary, string(changesJSON), formatTime(entry.Timestamp),
+	)
+	return err
+}
+
+func (s *SQLStore) ListRulesetHistory(ctx context.Context, limit int, serviceID, ruleID string) ([]schemas.RulesetHistoryEntry, error) {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+
+	var conds []string
+	var args []any
+	if serviceID != "" {
+		conds = append(conds, "service_id = ?")
+		args = append(args, serviceID)
+	}
+	if ruleID != "" {
+		conds = append(conds, "rule_id = ?")
+		args = append(args, ruleID)
+	}
+
+	q := `
+		SELECT id, ruleset_version, action, actor, rule_id, rule_version,
+		       service_id, method, route_template, summary, changes_json, timestamp
+		FROM ruleset_history
+	`
+	if len(conds) > 0 {
+		q += " WHERE " + strings.Join(conds, " AND ")
+	}
+	q += " ORDER BY ruleset_version DESC, timestamp DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, s.rebind(q), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]schemas.RulesetHistoryEntry, 0)
+	for rows.Next() {
+		var e schemas.RulesetHistoryEntry
+		var changesJSON, ts string
+		if err := rows.Scan(
+			&e.ID, &e.RulesetVersion, &e.Action, &e.Actor,
+			&e.RuleID, &e.RuleVersion, &e.ServiceID, &e.Method,
+			&e.RouteTemplate, &e.Summary, &changesJSON, &ts,
+		); err != nil {
+			return nil, err
+		}
+		e.Timestamp = parseTime(ts)
+		if changesJSON != "" && changesJSON != "[]" {
+			_ = json.Unmarshal([]byte(changesJSON), &e.Changes)
+		}
+		if e.Changes == nil {
+			e.Changes = []schemas.RulesetFieldChange{}
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 // --- Helpers ---

@@ -11,9 +11,12 @@ import type {
   ListBreakerEventsResponse,
   ListEndpointsResponse,
   ListRulesResponse,
+  ListRulesetHistoryResponse,
   ListServicesResponse,
   ListSuggestionsResponse,
   OverviewStats,
+  PauseAllRulesRequest,
+  PauseAllRulesResponse,
   PurgeRuleResponse,
   RollbackRuleRequest,
   RulePhase,
@@ -34,6 +37,8 @@ export const DEFAULT_CACHE_BENEFITS: CacheBenefits = {
   avg_baseline_latency_ms: 0,
   avg_served_latency_ms: 0,
   latency_reduction_pct: 0,
+  avg_proxy_overhead_ms: 0,
+  p95_proxy_overhead_ms: 0,
   bandwidth_saved_bytes: 0,
   potential_saved_req_per_min: 0,
   potential_time_saved_ms_per_min: 0,
@@ -259,6 +264,13 @@ export const api = {
     });
   },
 
+  pauseAllRules(payload: PauseAllRulesRequest = {}): Promise<PauseAllRulesResponse> {
+    return request<PauseAllRulesResponse>('/api/v1/rules/pause-all', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async getBreakerEvents(): Promise<CircuitBreakerEvent[]> {
     const data = await request<ListBreakerEventsResponse>('/api/v1/circuit-breaker/events');
     return data.events ?? [];
@@ -274,5 +286,23 @@ export const api = {
     return request<void>('/api/v1/circuit-breaker/events', {
       method: 'DELETE',
     });
+  },
+
+  async getRulesetHistory(filters?: {
+    limit?: number;
+    service_id?: string;
+    rule_id?: string;
+  }): Promise<ListRulesetHistoryResponse> {
+    const data = await request<ListRulesetHistoryResponse>(
+      buildUrl('/api/v1/ruleset/history', {
+        limit: filters?.limit ? String(filters.limit) : undefined,
+        service_id: filters?.service_id,
+        rule_id: filters?.rule_id,
+      }),
+    );
+    return {
+      current_ruleset_version: data.current_ruleset_version ?? 0,
+      entries: data.entries ?? [],
+    };
   },
 };

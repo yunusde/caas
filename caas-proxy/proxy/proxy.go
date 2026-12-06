@@ -112,6 +112,7 @@ type upstreamResult struct {
 	hasSetCookie bool
 	cacheControl string
 	latencyMS    int64
+	duration     time.Duration
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -196,15 +197,16 @@ func (p *Proxy) handlePassthrough(
 	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("upstream error: %v", err), http.StatusBadGateway)
-		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, phase, "error", start)
+		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, phase, "error", start, 0)
 		return
 	}
 
-	writeUpstreamResponse(w, upRes, strings.ToUpper(result))
-	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, phase, result, start)
+	overheadMS := computeProxyOverheadMS(time.Since(start), upRes.duration)
+	writeUpstreamResponse(w, upRes, strings.ToUpper(result), overheadMS)
+	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, phase, result, start, upRes.duration)
 
 	if phase != "excluded" {
-		p.emitEvent(target, r, reqBody, upRes, traceID)
+		p.emitEvent(target, r, reqBody, upRes, traceID, overheadMS)
 	}
 }
 
@@ -223,11 +225,12 @@ func (p *Proxy) handleShadow(
 	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("upstream error: %v", err), http.StatusBadGateway)
-		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseShadow, "error", start)
+		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseShadow, "error", start, 0)
 		return
 	}
 
-	writeUpstreamResponse(w, upRes, "SHADOW")
+	overheadMS := computeProxyOverheadMS(time.Since(start), upRes.duration)
+	writeUpstreamResponse(w, upRes, "SHADOW", overheadMS)
 
 	if state == cache.StateHit && cached != nil {
 		matched := cached.BodyHash == upRes.bodyHash && cached.Status == upRes.status
@@ -247,8 +250,8 @@ func (p *Proxy) handleShadow(
 		p.storeCacheEntry(cacheKey, rule, upRes)
 	}
 
-	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseShadow, "bypass", start)
-	p.emitEvent(target, r, reqBody, upRes, traceID)
+	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseShadow, "bypass", start, upRes.duration)
+	p.emitEvent(target, r, reqBody, upRes, traceID, overheadMS)
 }
 
 func (p *Proxy) handleLive(
@@ -264,9 +267,10 @@ func (p *Proxy) handleLive(
 	cached, layer, state := p.cache.Get(r.Context(), cacheKey)
 	if state == cache.StateHit && cached != nil {
 		result := "hit_" + layer
-		writeCachedResponse(w, cached, "HIT-"+strings.ToUpper(layer))
+		hitOverheadMS := durationMS(time.Since(start))
+		writeCachedResponse(w, cached, "HIT-"+strings.ToUpper(layer), hitOverheadMS)
 		elapsed := time.Since(start).Milliseconds()
-		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, result, start)
+		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, result, start, 0)
 		if p.tracker != nil {
 			p.tracker.RecordLiveOutcome(rule, result, elapsed, int64(len(cached.Body)))
 		}
@@ -336,16 +340,16 @@ func (p *Proxy) handleLive(
 
 	if err != nil {
 		if r.Context().Err() != context.Canceled && state == cache.StateStale && cached != nil && rule.StaleIfErrorSeconds > 0 {
-			writeCachedResponse(w, cached, "STALE")
+			writeCachedResponse(w, cached, "STALE", durationMS(time.Since(start)))
 			elapsed := time.Since(start).Milliseconds()
-			p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start)
+			p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start, 0)
 			if p.tracker != nil {
 				p.tracker.RecordLiveOutcome(rule, "stale", elapsed, int64(len(cached.Body)))
 			}
 			return
 		}
 		http.Error(w, fmt.Sprintf("upstream error: %v", err), http.StatusBadGateway)
-		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "error", start)
+		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "error", start, 0)
 		return
 	}
 
@@ -353,23 +357,24 @@ func (p *Proxy) handleLive(
 
 	// Serve stale on upstream 5xx when stale-if-error is configured.
 	if upRes.status >= 500 && state == cache.StateStale && cached != nil && rule.StaleIfErrorSeconds > 0 {
-		writeCachedResponse(w, cached, "STALE")
+		writeCachedResponse(w, cached, "STALE", computeProxyOverheadMS(time.Since(start), upRes.duration))
 		elapsed := time.Since(start).Milliseconds()
-		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start)
+		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start, upRes.duration)
 		if p.tracker != nil {
 			p.tracker.RecordLiveOutcome(rule, "stale", elapsed, int64(len(cached.Body)))
 		}
 		return
 	}
 
-	writeUpstreamResponse(w, upRes, "MISS")
+	overheadMS := computeProxyOverheadMS(time.Since(start), upRes.duration)
+	writeUpstreamResponse(w, upRes, "MISS", overheadMS)
 
 	elapsed := time.Since(start).Milliseconds()
-	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "miss", start)
+	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "miss", start, upRes.duration)
 	if p.tracker != nil {
 		p.tracker.RecordLiveOutcome(rule, "miss", elapsed, 0)
 	}
-	p.emitEvent(target, r, reqBody, upRes, traceID)
+	p.emitEvent(target, r, reqBody, upRes, traceID, overheadMS)
 }
 
 func (p *Proxy) runBackgroundRefresh(
@@ -474,7 +479,8 @@ func (p *Proxy) callUpstream(
 	if err != nil {
 		return nil, err
 	}
-	latencyMS := time.Since(start).Milliseconds()
+	upDur := time.Since(start)
+	latencyMS := upDur.Milliseconds()
 
 	sum := sha256.Sum256(respBody)
 	return &upstreamResult{
@@ -485,6 +491,7 @@ func (p *Proxy) callUpstream(
 		hasSetCookie: len(resp.Header.Values("Set-Cookie")) > 0,
 		cacheControl: strings.Join(resp.Header.Values("Cache-Control"), ", "),
 		latencyMS:    latencyMS,
+		duration:     upDur,
 	}, nil
 }
 
@@ -542,6 +549,7 @@ func (p *Proxy) emitEvent(
 	reqBody []byte,
 	upRes *upstreamResult,
 	traceID string,
+	proxyOverheadMS float64,
 ) {
 	if p.dispatcher == nil {
 		return
@@ -576,25 +584,50 @@ func (p *Proxy) emitEvent(
 		ResponseCacheCtl: upRes.cacheControl,
 		HasSetCookie:     upRes.hasSetCookie,
 		LatencyMS:        upRes.latencyMS,
+		ProxyOverheadMS:  proxyOverheadMS,
 	})
 }
 
-func (p *Proxy) recordRequestMetrics(serviceID, method, route, phase, result string, start time.Time) {
+func (p *Proxy) recordRequestMetrics(serviceID, method, route, phase, result string, start time.Time, upstreamDur time.Duration) {
+	totalDur := time.Since(start)
 	metrics.RequestsTotal.WithLabelValues(serviceID, method, route, phase, result).Inc()
-	metrics.RequestDurationMS.WithLabelValues(serviceID, method, route, phase, result).Observe(float64(time.Since(start).Microseconds()) / 1000.0)
+	metrics.RequestDurationMS.WithLabelValues(serviceID, method, route, phase, result).Observe(durationMS(totalDur))
+	if upstreamDur > 0 {
+		metrics.UpstreamDurationMS.WithLabelValues(serviceID, method, route, phase, result).Observe(durationMS(upstreamDur))
+	}
+	metrics.ProxyOverheadMS.WithLabelValues(serviceID, method, route, phase, result).Observe(computeProxyOverheadMS(totalDur, upstreamDur))
 }
 
-func writeUpstreamResponse(w http.ResponseWriter, res *upstreamResult, cacheHeader string) {
+func durationMS(d time.Duration) float64 {
+	if d <= 0 {
+		return 0
+	}
+	return float64(d.Microseconds()) / 1000.0
+}
+
+func computeProxyOverheadMS(totalDur, upstreamDur time.Duration) float64 {
+	overhead := totalDur - upstreamDur
+	if overhead <= 0 {
+		return 0
+	}
+	return float64(overhead.Microseconds()) / 1000.0
+}
+
+func writeUpstreamResponse(w http.ResponseWriter, res *upstreamResult, cacheHeader string, overheadMS float64) {
 	copyHeaders(w.Header(), res.headers)
 	w.Header().Del("Content-Length")
 	if cacheHeader != "" {
 		w.Header().Set("X-CaaS-Cache", cacheHeader)
 	}
+	upstreamMS := durationMS(res.duration)
+	w.Header().Set("X-CaaS-Upstream-Ms", fmt.Sprintf("%.2f", upstreamMS))
+	w.Header().Set("X-CaaS-Proxy-Overhead-Ms", fmt.Sprintf("%.2f", overheadMS))
+	w.Header().Add("Server-Timing", fmt.Sprintf("upstream;dur=%.2f, proxy;dur=%.2f", upstreamMS, overheadMS))
 	w.WriteHeader(res.status)
 	_, _ = w.Write(res.body)
 }
 
-func writeCachedResponse(w http.ResponseWriter, entry *cache.CachedResponse, cacheHeader string) {
+func writeCachedResponse(w http.ResponseWriter, entry *cache.CachedResponse, cacheHeader string, overheadMS float64) {
 	for k, v := range entry.Headers {
 		if strings.EqualFold(k, "Content-Length") || strings.EqualFold(k, "Transfer-Encoding") {
 			continue
@@ -602,6 +635,8 @@ func writeCachedResponse(w http.ResponseWriter, entry *cache.CachedResponse, cac
 		w.Header().Set(k, v)
 	}
 	w.Header().Set("X-CaaS-Cache", cacheHeader)
+	w.Header().Set("X-CaaS-Proxy-Overhead-Ms", fmt.Sprintf("%.2f", overheadMS))
+	w.Header().Add("Server-Timing", fmt.Sprintf("proxy;dur=%.2f", overheadMS))
 	w.WriteHeader(entry.Status)
 	_, _ = w.Write(entry.Body)
 }

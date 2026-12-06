@@ -66,6 +66,21 @@ type PurgeRuleResponse struct {
 	RulesetVersion int64  `json:"ruleset_version"`
 }
 
+// PauseAllRulesRequest triggers an emergency kill-switch pausing all active rules.
+type PauseAllRulesRequest struct {
+	ServiceID string `json:"service_id,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// PauseAllRulesResponse confirms how many active rules were paused and the new ruleset version.
+type PauseAllRulesResponse struct {
+	PausedCount    int    `json:"paused_count"`
+	LivePaused     int    `json:"live_paused"`
+	ShadowPaused   int    `json:"shadow_paused"`
+	RulesetVersion int64  `json:"ruleset_version"`
+	Reason         string `json:"reason"`
+}
+
 // ListServicesResponse wraps registered services.
 type ListServicesResponse struct {
 	Services []ServiceRoute `json:"services"`
@@ -159,6 +174,12 @@ type ListRulesResponse struct {
 // ListBreakerEventsResponse wraps recent circuit-breaker transitions.
 type ListBreakerEventsResponse struct {
 	Events []CircuitBreakerEvent `json:"events"`
+}
+
+// ListRulesetHistoryResponse wraps the chronological audit log of ruleset version changes.
+type ListRulesetHistoryResponse struct {
+	CurrentRulesetVersion int64                 `json:"current_ruleset_version"`
+	Entries               []RulesetHistoryEntry `json:"entries"`
 }
 
 // SyncStreamEvent is sent as JSON on SSE `data:` lines from /api/v1/proxy/sync/stream.

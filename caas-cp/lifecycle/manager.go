@@ -184,6 +184,18 @@ func (m *Manager) UpsertService(ctx context.Context, req schemas.CreateServiceRe
 	if err != nil {
 		return nil, err
 	}
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: ver,
+		Action:         "service_updated",
+		Actor:          "operator",
+		ServiceID:      svc.ServiceID,
+		Summary:        fmt.Sprintf("Configured service %s -> %s", svc.ServiceID, svc.Upstream),
+		Changes: []schemas.RulesetFieldChange{
+			{Field: "upstream", To: svc.Upstream},
+		},
+		Timestamp: time.Now().UTC(),
+	})
 	m.Broadcast("ruleset_updated", ver)
 	return &svc, nil
 }
@@ -254,7 +266,10 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 
 	var rule schemas.CacheRule
 	var newVersion int64
+	var historyAction string
+	var historyChanges []schemas.RulesetFieldChange
 	if existing != nil {
+		before := *existing
 		rule = *existing
 		rule.Version++
 		rule.TTLSeconds = ttl
@@ -267,6 +282,8 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 		rule.StatusReason = ""
 		rule.UpdatedAt = now
 		newVersion, err = m.repo.UpdateRule(ctx, rule)
+		historyAction = "rule_updated"
+		historyChanges = diffRules(&before, &rule)
 	} else {
 		rule = schemas.CacheRule{
 			RuleID:                  newID("rule"),
@@ -287,6 +304,8 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 			UpdatedAt:               now,
 		}
 		newVersion, err = m.repo.CreateRule(ctx, rule)
+		historyAction = "rule_created"
+		historyChanges = diffRules(nil, &rule)
 	}
 	if err != nil {
 		return nil, err
@@ -295,6 +314,21 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 	if err := m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionShadow, rule.RuleID); err != nil {
 		return nil, err
 	}
+
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         historyAction,
+		Actor:          "suggestion",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Started shadow validation from suggestion (TTL %ds)", rule.TTLSeconds),
+		Changes:        historyChanges,
+		Timestamp:      now,
+	})
 
 	m.resetCanaryWindow(rule.RuleID)
 	m.Broadcast("ruleset_updated", newVersion)
@@ -405,6 +439,21 @@ func (m *Manager) CreateRule(ctx context.Context, req schemas.CreateRuleRequest)
 		return nil, err
 	}
 
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_created",
+		Actor:          "operator",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Created manual %s rule (TTL %ds)", rule.Phase, rule.TTLSeconds),
+		Changes:        diffRules(nil, &rule),
+		Timestamp:      now,
+	})
+
 	m.syncLinkedSuggestionStatus(ctx, rule)
 	m.Broadcast("ruleset_updated", newVersion)
 	m.refreshRuleMetrics(ctx)
@@ -420,6 +469,8 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 	if err != nil {
 		return nil, err
 	}
+	before := *rule
+	before.CacheKeyHeaders = append([]string(nil), rule.CacheKeyHeaders...)
 
 	if req.TTLSeconds != nil {
 		if *req.TTLSeconds <= 0 {
@@ -469,6 +520,22 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 		return nil, err
 	}
 
+	changes := diffRules(&before, rule)
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_updated",
+		Actor:          "operator",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        summarizeRuleChanges("Updated rule settings", changes),
+		Changes:        changes,
+		Timestamp:      rule.UpdatedAt,
+	})
+
 	m.Broadcast("ruleset_updated", newVersion)
 	m.refreshRuleMetrics(ctx)
 
@@ -480,10 +547,32 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 }
 
 func (m *Manager) DeleteRule(ctx context.Context, ruleID string) error {
+	existing, _ := m.repo.GetRule(ctx, ruleID)
 	newVersion, err := m.repo.DeleteRule(ctx, ruleID)
 	if err != nil {
 		return err
 	}
+	entry := schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_deleted",
+		Actor:          "operator",
+		RuleID:         ruleID,
+		Summary:        "Deleted cache rule",
+		Timestamp:      time.Now().UTC(),
+	}
+	if existing != nil {
+		entry.RuleVersion = existing.Version
+		entry.ServiceID = existing.ServiceID
+		entry.Method = existing.Method
+		entry.RouteTemplate = existing.RouteTemplate
+		entry.Summary = fmt.Sprintf("Deleted %s rule (was TTL %ds)", existing.Phase, existing.TTLSeconds)
+		entry.Changes = []schemas.RulesetFieldChange{
+			{Field: "phase", From: existing.Phase, To: "deleted"},
+			{Field: "ttl_seconds", From: fmt.Sprintf("%ds", existing.TTLSeconds), To: "—"},
+		}
+	}
+	m.recordHistory(ctx, entry)
 	m.resetCanaryWindow(ruleID)
 	m.Broadcast("ruleset_updated", newVersion)
 	m.refreshRuleMetrics(ctx)
@@ -495,6 +584,7 @@ func (m *Manager) PromoteRule(ctx context.Context, ruleID string) (*schemas.Rule
 	if err != nil {
 		return nil, err
 	}
+	before := *rule
 
 	rule.Phase = schemas.PhaseLive
 	rule.StatusReason = ""
@@ -505,6 +595,21 @@ func (m *Manager) PromoteRule(ctx context.Context, ruleID string) (*schemas.Rule
 	if err != nil {
 		return nil, err
 	}
+
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_promoted",
+		Actor:          "operator",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Promoted rule from %s to live (TTL %ds)", before.Phase, rule.TTLSeconds),
+		Changes:        diffRules(&before, rule),
+		Timestamp:      rule.UpdatedAt,
+	})
 
 	m.resetCanaryWindow(rule.RuleID)
 	m.syncLinkedSuggestionStatus(ctx, *rule)
@@ -523,6 +628,7 @@ func (m *Manager) RollbackRule(ctx context.Context, ruleID string, req schemas.R
 	if err != nil {
 		return nil, err
 	}
+	before := *rule
 
 	target := strings.ToLower(strings.TrimSpace(req.TargetPhase))
 	if target == "" {
@@ -547,6 +653,21 @@ func (m *Manager) RollbackRule(ctx context.Context, ruleID string, req schemas.R
 		return nil, err
 	}
 
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_rolled_back",
+		Actor:          "operator",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Rolled back rule from %s to %s (%s)", before.Phase, target, reason),
+		Changes:        diffRules(&before, rule),
+		Timestamp:      rule.UpdatedAt,
+	})
+
 	m.resetCanaryWindow(rule.RuleID)
 	m.syncLinkedSuggestionStatus(ctx, *rule)
 	m.Broadcast("ruleset_updated", newVersion)
@@ -564,6 +685,7 @@ func (m *Manager) PurgeRule(ctx context.Context, ruleID string) (*schemas.PurgeR
 	if err != nil {
 		return nil, err
 	}
+	before := *rule
 
 	rule.PurgeEpoch++
 	rule.UpdatedAt = time.Now().UTC()
@@ -573,11 +695,96 @@ func (m *Manager) PurgeRule(ctx context.Context, ruleID string) (*schemas.PurgeR
 		return nil, err
 	}
 
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "rule_purged",
+		Actor:          "operator",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Purged cached entries (epoch %d -> %d)", before.PurgeEpoch, rule.PurgeEpoch),
+		Changes:        diffRules(&before, rule),
+		Timestamp:      rule.UpdatedAt,
+	})
+
 	m.Broadcast("purge", newVersion)
 	return &schemas.PurgeRuleResponse{
 		RuleID:         rule.RuleID,
 		PurgeEpoch:     rule.PurgeEpoch,
 		RulesetVersion: newVersion,
+	}, nil
+}
+
+// PauseAllRules is an emergency kill-switch that immediately pauses all active (live and shadow) rules.
+func (m *Manager) PauseAllRules(ctx context.Context, req schemas.PauseAllRulesRequest) (*schemas.PauseAllRulesResponse, error) {
+	serviceID := strings.TrimSpace(req.ServiceID)
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "emergency_pause_all"
+	}
+
+	existing, err := m.repo.ListRules(ctx, "", serviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	var livePaused, shadowPaused int
+	var affectedRules []schemas.CacheRule
+	for _, r := range existing {
+		if r.Phase == schemas.PhasePaused {
+			continue
+		}
+		if r.Phase == schemas.PhaseLive {
+			livePaused++
+		} else if r.Phase == schemas.PhaseShadow {
+			shadowPaused++
+		}
+		affectedRules = append(affectedRules, r)
+	}
+
+	pausedCount, newVersion, err := m.repo.PauseAllRules(ctx, serviceID, reason)
+	if err != nil {
+		return nil, err
+	}
+
+	if pausedCount > 0 {
+		for _, r := range affectedRules {
+			m.resetCanaryWindow(r.RuleID)
+			r.Phase = schemas.PhasePaused
+			m.syncLinkedSuggestionStatus(ctx, r)
+		}
+
+		scope := "all services"
+		if serviceID != "" {
+			scope = fmt.Sprintf("service %s", serviceID)
+		}
+		m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+			ID:             newID("rsh"),
+			RulesetVersion: newVersion,
+			Action:         "emergency_pause_all",
+			Actor:          "operator",
+			ServiceID:      serviceID,
+			Summary:        fmt.Sprintf("Emergency paused %d active rules across %s (%d live, %d shadow) — %s", pausedCount, scope, livePaused, shadowPaused, reason),
+			Changes: []schemas.RulesetFieldChange{
+				{Field: "phase", From: fmt.Sprintf("%d live, %d shadow", livePaused, shadowPaused), To: "paused"},
+				{Field: "status_reason", To: reason},
+			},
+			Timestamp: time.Now().UTC(),
+		})
+
+		m.Broadcast("ruleset_updated", newVersion)
+		m.refreshRuleMetrics(ctx)
+	}
+
+	return &schemas.PauseAllRulesResponse{
+		PausedCount:    pausedCount,
+		LivePaused:     livePaused,
+		ShadowPaused:   shadowPaused,
+		RulesetVersion: newVersion,
+		Reason:         reason,
 	}, nil
 }
 
@@ -689,6 +896,7 @@ func (m *Manager) evaluateCircuitBreaker(ctx context.Context, delta schemas.Rule
 		rule.RuleID, rule.ServiceID, rule.RouteTemplate, driftRate*100, maxDrift*100, samples, totalErr,
 	)
 
+	before := *rule
 	rule.Phase = schemas.PhaseShadow
 	rule.StatusReason = "auto_demoted_drift"
 	rule.Version++
@@ -699,6 +907,21 @@ func (m *Manager) evaluateCircuitBreaker(ctx context.Context, delta schemas.Rule
 		log.Printf("[CIRCUIT-BREAKER] failed to demote rule=%s: %v", rule.RuleID, err)
 		return
 	}
+
+	m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+		ID:             newID("rsh"),
+		RulesetVersion: newVersion,
+		Action:         "circuit_breaker_demoted",
+		Actor:          "circuit_breaker",
+		RuleID:         rule.RuleID,
+		RuleVersion:    rule.Version,
+		ServiceID:      rule.ServiceID,
+		Method:         rule.Method,
+		RouteTemplate:  rule.RouteTemplate,
+		Summary:        fmt.Sprintf("Auto-demoted live -> shadow on %.1f%% canary drift (%d samples)", driftRate*100, samples),
+		Changes:        diffRules(&before, rule),
+		Timestamp:      now,
+	})
 
 	ev := schemas.CircuitBreakerEvent{
 		ID:            newID("cb"),
@@ -874,11 +1097,19 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 	epByKey := make(map[string]*schemas.EndpointProfile, len(endpoints))
 	epByID := make(map[string]*schemas.EndpointProfile, len(endpoints))
 	var totalEndpointRequests int64
+	var overheadWeightedReqs int64
+	var overheadP50Sum float64
+	var overheadP95Sum float64
 	for i := range endpoints {
 		ep := &endpoints[i]
 		epByKey[endpointKey(ep.ServiceID, ep.Method, ep.RouteTemplate)] = ep
 		epByID[ep.ID] = ep
 		totalEndpointRequests += ep.TotalRequests
+		if ep.TotalRequests > 0 && (ep.ProxyOverheadP50MS > 0 || ep.ProxyOverheadP95MS > 0) {
+			overheadWeightedReqs += ep.TotalRequests
+			overheadP50Sum += float64(ep.TotalRequests) * ep.ProxyOverheadP50MS
+			overheadP95Sum += float64(ep.TotalRequests) * ep.ProxyOverheadP95MS
+		}
 	}
 
 	pendingSuggestions := 0
@@ -1016,6 +1247,12 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		}
 	}
 
+	var avgProxyOverheadMS, p95ProxyOverheadMS float64
+	if overheadWeightedReqs > 0 {
+		avgProxyOverheadMS = overheadP50Sum / float64(overheadWeightedReqs)
+		p95ProxyOverheadMS = overheadP95Sum / float64(overheadWeightedReqs)
+	}
+
 	return &schemas.OverviewStats{
 		ConnectedProxies:     m.ConnectedProxies(),
 		ServicesCount:        len(services),
@@ -1036,6 +1273,8 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 			AvgBaselineLatencyMS:       round2(avgBaselineMS),
 			AvgServedLatencyMS:         round2(avgServedMS),
 			LatencyReductionPct:        round2(latencyReductionPct),
+			AvgProxyOverheadMS:         round2(avgProxyOverheadMS),
+			P95ProxyOverheadMS:         round2(p95ProxyOverheadMS),
 			BandwidthSavedBytes:        bandwidthSavedBytes,
 			PotentialSavedReqPerMin:    round2(potentialSavedReqPerMin),
 			PotentialTimeSavedMSPerMin: round2(potentialTimeSavedMSPerMin),
@@ -1046,6 +1285,150 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 }
 
 // --- Internal Helpers ---
+
+func (m *Manager) ListRulesetHistory(ctx context.Context, limit int, serviceID, ruleID string) (*schemas.ListRulesetHistoryResponse, error) {
+	ver, err := m.repo.GetRulesetVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := m.repo.ListRulesetHistory(ctx, limit, serviceID, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	return &schemas.ListRulesetHistoryResponse{
+		CurrentRulesetVersion: ver,
+		Entries:               entries,
+	}, nil
+}
+
+func (m *Manager) recordHistory(ctx context.Context, entry schemas.RulesetHistoryEntry) {
+	if err := m.repo.RecordRulesetHistory(ctx, entry); err != nil {
+		log.Printf("[LIFECYCLE] failed to record ruleset history v%d (%s): %v", entry.RulesetVersion, entry.Action, err)
+	}
+}
+
+func diffRules(before, after *schemas.CacheRule) []schemas.RulesetFieldChange {
+	if after == nil {
+		return nil
+	}
+	changes := make([]schemas.RulesetFieldChange, 0)
+	if before == nil {
+		changes = append(changes,
+			schemas.RulesetFieldChange{Field: "phase", To: after.Phase},
+			schemas.RulesetFieldChange{Field: "ttl_seconds", To: fmt.Sprintf("%ds", after.TTLSeconds)},
+			schemas.RulesetFieldChange{Field: "enable_background_refresh", To: fmt.Sprintf("%t", after.EnableBackgroundRefresh)},
+		)
+		if after.EnableBackgroundRefresh {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "refresh_interval_seconds", To: fmt.Sprintf("%ds", after.RefreshIntervalSeconds)})
+		}
+		if after.StaleIfErrorSeconds > 0 {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "stale_if_error_seconds", To: fmt.Sprintf("%ds", after.StaleIfErrorSeconds)})
+		}
+		if len(after.CacheKeyHeaders) > 0 {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "cache_key_headers", To: strings.Join(after.CacheKeyHeaders, ", ")})
+		}
+		return changes
+	}
+
+	if before.Phase != after.Phase {
+		changes = append(changes, schemas.RulesetFieldChange{Field: "phase", From: before.Phase, To: after.Phase})
+	}
+	if before.TTLSeconds != after.TTLSeconds {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "ttl_seconds",
+			From:  fmt.Sprintf("%ds", before.TTLSeconds),
+			To:    fmt.Sprintf("%ds", after.TTLSeconds),
+		})
+	}
+	if before.EnableBackgroundRefresh != after.EnableBackgroundRefresh {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "enable_background_refresh",
+			From:  fmt.Sprintf("%t", before.EnableBackgroundRefresh),
+			To:    fmt.Sprintf("%t", after.EnableBackgroundRefresh),
+		})
+	}
+	if before.RefreshIntervalSeconds != after.RefreshIntervalSeconds {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "refresh_interval_seconds",
+			From:  fmt.Sprintf("%ds", before.RefreshIntervalSeconds),
+			To:    fmt.Sprintf("%ds", after.RefreshIntervalSeconds),
+		})
+	}
+	if before.StaleIfErrorSeconds != after.StaleIfErrorSeconds {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "stale_if_error_seconds",
+			From:  fmt.Sprintf("%ds", before.StaleIfErrorSeconds),
+			To:    fmt.Sprintf("%ds", after.StaleIfErrorSeconds),
+		})
+	}
+	if math.Abs(before.CanarySampleRate-after.CanarySampleRate) > 1e-6 {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "canary_sample_rate",
+			From:  fmt.Sprintf("%.1f%%", before.CanarySampleRate*100),
+			To:    fmt.Sprintf("%.1f%%", after.CanarySampleRate*100),
+		})
+	}
+	if math.Abs(before.MaxDriftRate-after.MaxDriftRate) > 1e-6 {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "max_drift_rate",
+			From:  fmt.Sprintf("%.1f%%", before.MaxDriftRate*100),
+			To:    fmt.Sprintf("%.1f%%", after.MaxDriftRate*100),
+		})
+	}
+	beforeHdrs := strings.Join(before.CacheKeyHeaders, ", ")
+	afterHdrs := strings.Join(after.CacheKeyHeaders, ", ")
+	if beforeHdrs != afterHdrs {
+		if beforeHdrs == "" {
+			beforeHdrs = "none"
+		}
+		if afterHdrs == "" {
+			afterHdrs = "none"
+		}
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "cache_key_headers",
+			From:  beforeHdrs,
+			To:    afterHdrs,
+		})
+	}
+	if before.PurgeEpoch != after.PurgeEpoch {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "purge_epoch",
+			From:  fmt.Sprintf("%d", before.PurgeEpoch),
+			To:    fmt.Sprintf("%d", after.PurgeEpoch),
+		})
+	}
+	if before.StatusReason != after.StatusReason {
+		fromReason := before.StatusReason
+		if fromReason == "" {
+			fromReason = "none"
+		}
+		toReason := after.StatusReason
+		if toReason == "" {
+			toReason = "cleared"
+		}
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "status_reason",
+			From:  fromReason,
+			To:    toReason,
+		})
+	}
+	return changes
+}
+
+func summarizeRuleChanges(fallback string, changes []schemas.RulesetFieldChange) string {
+	if len(changes) == 0 {
+		return fallback
+	}
+	parts := make([]string, 0, len(changes))
+	for _, c := range changes {
+		if c.From != "" {
+			parts = append(parts, fmt.Sprintf("%s: %s -> %s", c.Field, c.From, c.To))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s: %s", c.Field, c.To))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
 
 func (m *Manager) resetCanaryWindow(ruleID string) {
 	m.mu.Lock()
