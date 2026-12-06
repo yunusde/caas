@@ -1,0 +1,14 @@
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 208-213,259-270,339-348,355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8ea5b6129e801a18cde27d4c356e626573f7b6b6",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
