@@ -1,0 +1,24 @@
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 514-516
+caas-shared/schemas/api.go
+  h_b1da08519317bf 54
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 287
+caas-ui/src/components/States.tsx
+  h_b1da08519317bf 2,39,43,51-69
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 20,160-177,585-596
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 11,117-134,301-310,312-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b627396689a51048dbe67fd34ac9d07e05ec79f0",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
