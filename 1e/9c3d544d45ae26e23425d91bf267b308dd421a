@@ -1,0 +1,40 @@
+caas-cp/api/server.go
+  h_b1da08519317bf 80,300-308
+caas-cp/api/server_test.go
+  h_b1da08519317bf 474-506
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 11,49-51,242,256-258,433-436,452-460,468-493,495,500,1114-1122
+caas-cp/store/repository.go
+  h_b1da08519317bf 24
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 421-439
+caas-proxy/router/router.go
+  h_b1da08519317bf 132-163
+caas-proxy/sync/client.go
+  h_b1da08519317bf 172-173,176-177,189-191,361,400
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 122-124,156-179
+caas-ui/src/App.tsx
+  h_b1da08519317bf 532
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 160,202-207
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 371-373
+caas-ui/src/components/ServiceRouteModal.tsx
+  h_b1da08519317bf 1-222
+caas-ui/src/pages/ProxiesPage.tsx
+  h_b1da08519317bf 8,11,13,15,26,28,35,51,57-99,237,239-248,673,675-690,692-763,771-909
+caas-ui/src/pages/RulesetHistoryPage.tsx
+  h_b1da08519317bf 95-101,116-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1e9c3d544d45ae26e23425d91bf267b308dd421a",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
