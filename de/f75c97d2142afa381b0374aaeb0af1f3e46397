@@ -1,0 +1,42 @@
+caas-cp/api/server.go
+  h_b1da08519317bf 72-77,223-275
+caas-cp/api/server_test.go
+  h_b1da08519317bf 387-474
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 11,42-62,70,90,98-110,113,124-128,130,148-163,175-192,206-207,221-413,1054-1057,1060-1094,1119,1121-1125
+caas-proxy/cache/cache.go
+  h_b1da08519317bf 266-275
+caas-proxy/main.go
+  h_b1da08519317bf 101-124
+caas-proxy/proxy/proxy.go
+  h_b1da08519317bf 16,63-73,155-160
+caas-proxy/sync/client.go
+  h_b1da08519317bf 18,36-37,40-56,60-72,83-98,176-181,187-198,237-268,336-338
+caas-proxy/sync/client_test.go
+  h_b1da08519317bf 273-332
+caas-shared/schemas/api.go
+  h_b1da08519317bf 188,190,193-212
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 124-133,137-173
+caas-ui/src/App.tsx
+  h_b1da08519317bf 15,27,42,57,78-88,92,129,202-208,314-319,324,529-537
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 13,21-22,32,153-188
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 360-402
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 54,518
+caas-ui/src/pages/ProxiesPage.tsx
+  h_b1da08519317bf 1-641
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "def75c97d2142afa381b0374aaeb0af1f3e46397",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
