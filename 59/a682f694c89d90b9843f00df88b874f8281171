@@ -1,0 +1,18 @@
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 252-274,825,829-830,832,835,837,840,844-845,847,850,852,855-884
+caas-ui/src/components/RollbackModal.tsx
+  h_b1da08519317bf 1,19-24,55
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 7,135-157,319-344,346-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "59a682f694c89d90b9843f00df88b874f8281171",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
