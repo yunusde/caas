@@ -1,0 +1,46 @@
+caas-cp/analyzer/analyzer.go
+  h_b1da08519317bf 94,460-468,657,680-681,1039-1048
+caas-cp/api/server.go
+  h_b1da08519317bf 85,96-97,446-459,492-509
+caas-cp/lifecycle/manager.go
+  h_b1da08519317bf 187-198,269-270,272,285-286,307-308,318-332,442-456,472-473,523-538,550,555-575,587,599-613,631,656-670,688,698-712,721-790,899,911-925,1100-1102,1108-1112,1250-1255,1276-1277,1289-1432
+caas-cp/store/repository.go
+  h_b1da08519317bf 30,58-61
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 220-221,270-285,297-299,330-349,579-627,885,887,900-901,915-916,931,964,997-998,1291-1384
+caas-proxy/metrics/metrics.go
+  h_b1da08519317bf 20-31
+caas-proxy/proxy/proxy.go
+  h_b1da08519317bf 115,200,204-206,209,228,232-233,253-254,270-271,273,343,345,352,360,362,369-370,373,377,482-483,494,552,587,591-592,594-613,616,622-625,630,638-639
+caas-shared/schemas/api.go
+  h_b1da08519317bf 69-83,179-184
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 52,159-160,240-262,272-273
+caas-ui/src/App.tsx
+  h_b1da08519317bf 4,8,27,31,40,59,70,73,80,90,126,193,283-288,294,330-335,337,346,348-366,503-511,522-530
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 14,18-19,40-41,267-273,290-307
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 110-111,168-169,300-312,333-358
+caas-ui/src/components/EmergencyPauseModal.tsx
+  h_b1da08519317bf 1-177
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 422,428-441
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 53,274,375-407
+caas-ui/src/pages/RulesetHistoryPage.tsx
+  h_b1da08519317bf 1-356
+deploy/observability/grafana/dashboards/caas-overview.json
+  h_b1da08519317bf 338-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f27d6d2b57b99f0e7b8c78fa7ca8482fc2c8e860",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
