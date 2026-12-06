@@ -172,11 +172,59 @@ export interface StabilitySample {
   observed_at: string;
 }
 
+export interface ConcreteKeySummary {
+  concrete_key: string;
+  current_hash: string;
+  current_run_hits: number;
+  current_stable_seconds: number;
+  distinct_auth_count: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface ObservedEventSample {
+  timestamp: string;
+  concrete_key: string;
+  status_code: number;
+  latency_ms: number;
+  response_size_bytes: number;
+  response_hash: string;
+  hash_changed: boolean;
+  auth_fingerprint?: string;
+  cache_control?: string;
+  has_set_cookie?: boolean;
+}
+
+export interface TTLSimulationPoint {
+  ttl_seconds: number;
+  hit_rate: number;
+  staleness_rate: number;
+  load_reduction_pct: number;
+  latency_saved_ms: number;
+}
+
+export interface AuthDiagnostics {
+  saw_auth: boolean;
+  saw_explicit_no_cache: boolean;
+  distinct_auth_users: number;
+  max_distinct_auth_on_key: number;
+  cross_user_pairs: number;
+  cross_user_matches: number;
+  cross_user_mismatches: number;
+  agreement_rate: number;
+}
+
 export interface EndpointDetailResponse {
   endpoint: EndpointProfile;
   suggestion?: Suggestion | null;
   rule?: RuleWithStats | null;
   stability_samples?: StabilitySample[];
+  status_code_counts?: Record<string, number>;
+  auth_diagnostics?: AuthDiagnostics | null;
+  ttl_simulations?: TTLSimulationPoint[];
+  concrete_keys?: ConcreteKeySummary[];
+  recent_events?: ObservedEventSample[];
+  breaker_events?: CircuitBreakerEvent[];
 }
 
 export interface ShadowSuggestionRequest {

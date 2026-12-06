@@ -264,11 +264,28 @@ func (s *Server) handleGetEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	samples := s.analyzer.StabilitySamples(ep.ID)
+	diag := s.analyzer.DetailDiagnostics(ep.ID)
+
+	var epBreakerEvents []schemas.CircuitBreakerEvent
+	if allBreakerEvents, err := s.repo.ListBreakerEvents(r.Context(), 50); err == nil {
+		for _, ev := range allBreakerEvents {
+			if ev.ServiceID == ep.ServiceID && ev.RouteTemplate == ep.RouteTemplate {
+				epBreakerEvents = append(epBreakerEvents, ev)
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, schemas.EndpointDetailResponse{
 		Endpoint:         *ep,
 		Suggestion:       sug,
 		Rule:             ruleWithStats,
 		StabilitySamples: samples,
+		StatusCodeCounts: diag.StatusCodeCounts,
+		AuthDiagnostics:  diag.AuthDiagnostics,
+		TTLSimulations:   diag.TTLSimulations,
+		ConcreteKeys:     diag.ConcreteKeys,
+		RecentEvents:     diag.RecentEvents,
+		BreakerEvents:    epBreakerEvents,
 	})
 }
 

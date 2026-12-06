@@ -10,6 +10,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
 import type { CacheRule, RuleWithStats } from '../api/types';
 import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
@@ -23,6 +24,7 @@ interface ShadowPageProps {
   loading: boolean;
   onRefresh: () => Promise<void>;
   onNavigateToSuggestions: () => void;
+  onInspectEndpoint: (target: EndpointLookup) => void;
 }
 
 export function ShadowPage({
@@ -30,6 +32,7 @@ export function ShadowPage({
   loading,
   onRefresh,
   onNavigateToSuggestions,
+  onInspectEndpoint,
 }: ShadowPageProps) {
   const { notify } = useToast();
   const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
@@ -186,9 +189,20 @@ export function ShadowPage({
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <MethodBadge method={rule.method} />
-                    <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectEndpoint({
+                          serviceId: rule.service_id,
+                          method: rule.method,
+                          routeTemplate: rule.route_template || rule.path_pattern,
+                        })
+                      }
+                      className="truncate text-left font-mono text-sm font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                      title="Click to inspect endpoint telemetry, concrete keys, and recent requests"
+                    >
                       {rule.route_template || rule.path_pattern}
-                    </span>
+                    </button>
                     <ServiceBadge serviceId={rule.service_id} />
                     <PhaseBadge phase={rule.phase} />
                     <span className="font-mono text-[10px] text-slate-500">v{rule.version}</span>

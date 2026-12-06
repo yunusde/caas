@@ -134,6 +134,11 @@ export const api = {
         sample_paths: data.endpoint.sample_paths ?? [],
       },
       stability_samples: data.stability_samples ?? [],
+      status_code_counts: data.status_code_counts ?? {},
+      ttl_simulations: data.ttl_simulations ?? [],
+      concrete_keys: data.concrete_keys ?? [],
+      recent_events: data.recent_events ?? [],
+      breaker_events: data.breaker_events ?? [],
     };
   },
 

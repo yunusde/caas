@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, ChevronRight, Compass, Search } from 'lucide-react';
+import type { EndpointLookup } from '../App';
 import type { AuthSafety, EndpointProfile } from '../api/types';
 import {
   AuthSafetyBadge,
@@ -7,22 +8,20 @@ import {
   MethodBadge,
   ServiceBadge,
 } from '../components/Badges';
-import { EndpointDetailDrawer } from '../components/EndpointDetailDrawer';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { formatDuration, formatLatency, formatNumber } from '../utils/format';
 
 interface EndpointsPageProps {
   endpoints: EndpointProfile[];
   loading: boolean;
-  onRefresh: () => Promise<void>;
+  onInspectEndpoint: (target: EndpointLookup) => void;
 }
 
-export function EndpointsPage({ endpoints, loading, onRefresh }: EndpointsPageProps) {
+export function EndpointsPage({ endpoints, loading, onInspectEndpoint }: EndpointsPageProps) {
   const [search, setSearch] = useState('');
   const [serviceFilter, setServiceFilter] = useState('');
   const [safetyFilter, setSafetyFilter] = useState<AuthSafety | ''>('');
   const [eligibilityFilter, setEligibilityFilter] = useState<'all' | 'eligible' | 'blocked'>('all');
-  const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
 
   const services = useMemo(
     () => Array.from(new Set(endpoints.map((e) => e.service_id))).sort(),
@@ -173,7 +172,7 @@ export function EndpointsPage({ endpoints, loading, onRefresh }: EndpointsPagePr
                   return (
                     <tr
                       key={ep.id}
-                      onClick={() => setSelectedEndpointId(ep.id)}
+                      onClick={() => onInspectEndpoint({ endpointId: ep.id })}
                       className={`cursor-pointer transition ${
                         blocked
                           ? 'bg-rose-50/50 hover:bg-rose-50 dark:bg-rose-950/10 dark:hover:bg-rose-950/25'
@@ -183,9 +182,16 @@ export function EndpointsPage({ endpoints, loading, onRefresh }: EndpointsPagePr
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <MethodBadge method={ep.method} />
-                          <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onInspectEndpoint({ endpointId: ep.id });
+                            }}
+                            className="text-left font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                          >
                             {ep.route_template}
-                          </span>
+                          </button>
                         </div>
                         <div className="mt-1 flex items-center gap-2">
                           <ServiceBadge serviceId={ep.service_id} />
@@ -255,14 +261,6 @@ export function EndpointsPage({ endpoints, loading, onRefresh }: EndpointsPagePr
           </div>
         </div>
       )}
-
-      <EndpointDetailDrawer
-        endpointId={selectedEndpointId}
-        onClose={() => setSelectedEndpointId(null)}
-        onActionComplete={() => {
-          void onRefresh();
-        }}
-      />
     </div>
   );
 }

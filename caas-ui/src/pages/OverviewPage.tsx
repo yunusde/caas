@@ -27,11 +27,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { EndpointLookup } from '../App';
 import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
-import { ServiceBadge } from '../components/Badges';
+import { AuthSafetyBadge, MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useTheme } from '../context/ThemeContext';
-import { formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+import { formatDuration, formatLatency, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
 
 export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints';
 
@@ -51,6 +52,7 @@ interface OverviewPageProps {
   trendHistory: OverviewTrendPoint[];
   loading: boolean;
   onNavigate: (tab: NavTab) => void;
+  onInspectEndpoint: (target: EndpointLookup) => void;
 }
 
 export function OverviewPage({
@@ -61,6 +63,7 @@ export function OverviewPage({
   trendHistory,
   loading,
   onNavigate,
+  onInspectEndpoint,
 }: OverviewPageProps) {
   const { isDark } = useTheme();
   const [chartMode, setChartMode] = useState<'trend' | 'rules'>('trend');
@@ -437,9 +440,19 @@ export function OverviewPage({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <ServiceBadge serviceId={ev.service_id} />
-                    <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectEndpoint({
+                          serviceId: ev.service_id,
+                          routeTemplate: ev.route_template,
+                        })
+                      }
+                      className="font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                      title="Inspect endpoint details"
+                    >
                       {ev.route_template}
-                    </span>
+                    </button>
                     <span className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                       {ev.from_phase}
                       <ArrowRight className="h-2.5 w-2.5" />
@@ -467,6 +480,61 @@ export function OverviewPage({
           </div>
         )}
       </div>
+
+      {/* Top Observed Endpoints Quick-Inspect */}
+      {endpoints.length > 0 && (
+        <div className="card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/90 dark:bg-surface-850/60">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Observed Endpoints</h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Click any endpoint name to inspect concrete keys, TTL tradeoff simulations, and recent requests
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('endpoints')}
+              className="btn-secondary !py-1 text-[11px]"
+            >
+              View all ({endpoints.length})
+            </button>
+          </div>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
+            {[...endpoints]
+              .sort((a, b) => b.total_requests - a.total_requests)
+              .slice(0, 6)
+              .map((ep) => (
+                <div
+                  key={ep.id}
+                  onClick={() => onInspectEndpoint({ endpointId: ep.id })}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <MethodBadge method={ep.method} />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInspectEndpoint({ endpointId: ep.id });
+                      }}
+                      className="truncate font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                    >
+                      {ep.route_template}
+                    </button>
+                    <ServiceBadge serviceId={ep.service_id} />
+                    <AuthSafetyBadge safety={ep.auth_safety} note={ep.auth_safety_note} compact />
+                  </div>
+                  <div className="flex items-center gap-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                    <span>{formatNumber(ep.total_requests)} reqs</span>
+                    <span className="hidden sm:inline">p50 {formatDuration(ep.stability_p50_seconds)}</span>
+                    <span className="hidden md:inline">{formatLatency(ep.latency_p95_ms)} p95</span>
+                    <span className="font-sans font-medium text-sky-600 dark:text-sky-400">Details →</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Empty Onboarding hint */}
       {stats.discovered_endpoints === 0 && (

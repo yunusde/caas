@@ -10,6 +10,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
 import type { EndpointProfile, Suggestion, SuggestionStatus } from '../api/types';
 import {
@@ -35,6 +36,7 @@ interface SuggestionsPageProps {
   loading: boolean;
   onRefresh: () => Promise<void>;
   onNavigateToShadow: () => void;
+  onInspectEndpoint: (target: EndpointLookup) => void;
 }
 
 interface InlineDraft {
@@ -49,6 +51,7 @@ export function SuggestionsPage({
   loading,
   onRefresh,
   onNavigateToShadow,
+  onInspectEndpoint,
 }: SuggestionsPageProps) {
   const { notify } = useToast();
   const [statusFilter, setStatusFilter] = useState<SuggestionStatus | 'all'>('pending');
@@ -268,9 +271,21 @@ export function SuggestionsPage({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold text-slate-400 dark:text-slate-500">#{idx + 1}</span>
                     <MethodBadge method={s.method} />
-                    <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onInspectEndpoint({
+                          endpointId: s.endpoint_id,
+                          serviceId: s.service_id,
+                          method: s.method,
+                          routeTemplate: s.route_template,
+                        })
+                      }
+                      className="truncate text-left font-mono text-sm font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                      title="Click to inspect endpoint telemetry, concrete keys, and recent requests"
+                    >
                       {s.route_template}
-                    </span>
+                    </button>
                     <ServiceBadge serviceId={s.service_id} />
                     <AuthSafetyBadge safety={s.auth_safety} note={s.auth_safety_note} />
                     <SuggestionStatusBadge status={s.status} />

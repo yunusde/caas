@@ -25,9 +25,10 @@ import type {
   ServiceRoute,
   Suggestion,
 } from './api/types';
+import { EndpointDetailDrawer } from './components/EndpointDetailDrawer';
 import { ErrorBanner } from './components/States';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
-import { ToastProvider } from './context/ToastContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { usePolling } from './hooks/usePolling';
 import { EndpointsPage } from './pages/EndpointsPage';
 import { LiveRulesPage } from './pages/LiveRulesPage';
@@ -35,6 +36,13 @@ import { OverviewPage, type NavTab, type OverviewTrendPoint } from './pages/Over
 import { ShadowPage } from './pages/ShadowPage';
 import { SuggestionsPage } from './pages/SuggestionsPage';
 import { formatClockTime } from './utils/format';
+
+export interface EndpointLookup {
+  endpointId?: string;
+  serviceId?: string;
+  method?: string;
+  routeTemplate?: string;
+}
 
 interface DashboardSnapshot {
   overview: OverviewStats;
@@ -48,9 +56,11 @@ interface DashboardSnapshot {
 
 function DashboardShell() {
   const { isDark, toggleTheme } = useTheme();
+  const { notify } = useToast();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [trendHistory, setTrendHistory] = useState<OverviewTrendPoint[]>([]);
+  const [inspectedEndpointId, setInspectedEndpointId] = useState<string | null>(null);
 
   const fetchSnapshot = useCallback(async (): Promise<DashboardSnapshot> => {
     const [overview, services, endpoints, suggestions, rulesRes, breakerEvents] = await Promise.all([
@@ -110,6 +120,43 @@ function DashboardShell() {
   const shadowCount = overview?.shadow_rules_count ?? rules.filter((r) => r.rule.phase === 'shadow').length;
   const liveCount = overview?.live_rules_count ?? rules.filter((r) => r.rule.phase === 'live').length;
   const breakerCount = Math.max(breakerEvents.length, overview?.recent_breaker_events.length ?? 0);
+
+  const handleInspectEndpoint = useCallback(
+    (target: EndpointLookup) => {
+      if (target.endpointId) {
+        setInspectedEndpointId(target.endpointId);
+        return;
+      }
+      const normRoute = (target.routeTemplate ?? '').trim();
+      const normMethod = (target.method ?? '').toUpperCase();
+      const match =
+        endpoints.find(
+          (ep) =>
+            (!target.serviceId || ep.service_id === target.serviceId) &&
+            (!normMethod || ep.method.toUpperCase() === normMethod) &&
+            ep.route_template === normRoute,
+        ) ??
+        endpoints.find(
+          (ep) =>
+            (!target.serviceId || ep.service_id === target.serviceId) &&
+            ep.route_template === normRoute,
+        ) ??
+        endpoints.find((ep) => ep.route_template === normRoute);
+
+      if (match) {
+        setInspectedEndpointId(match.id);
+      } else {
+        notify(
+          'info',
+          'No endpoint profile observed yet',
+          normRoute
+            ? `Send traffic to ${normRoute} through caas-proxy to inspect live telemetry.`
+            : 'Send traffic through caas-proxy to inspect endpoint telemetry.',
+        );
+      }
+    },
+    [endpoints, notify],
+  );
 
   const navItems: {
     id: NavTab;
@@ -359,6 +406,7 @@ function DashboardShell() {
               trendHistory={trendHistory}
               loading={loading}
               onNavigate={setActiveTab}
+              onInspectEndpoint={handleInspectEndpoint}
             />
           )}
 
@@ -369,6 +417,7 @@ function DashboardShell() {
               loading={loading}
               onRefresh={refresh}
               onNavigateToShadow={() => setActiveTab('shadow')}
+              onInspectEndpoint={handleInspectEndpoint}
             />
           )}
 
@@ -378,6 +427,7 @@ function DashboardShell() {
               loading={loading}
               onRefresh={refresh}
               onNavigateToSuggestions={() => setActiveTab('suggestions')}
+              onInspectEndpoint={handleInspectEndpoint}
             />
           )}
 
@@ -388,14 +438,27 @@ function DashboardShell() {
               services={services}
               loading={loading}
               onRefresh={refresh}
+              onInspectEndpoint={handleInspectEndpoint}
             />
           )}
 
           {activeTab === 'endpoints' && (
-            <EndpointsPage endpoints={endpoints} loading={loading} onRefresh={refresh} />
+            <EndpointsPage
+              endpoints={endpoints}
+              loading={loading}
+              onInspectEndpoint={handleInspectEndpoint}
+            />
           )}
         </main>
       </div>
+
+      <EndpointDetailDrawer
+        endpointId={inspectedEndpointId}
+        onClose={() => setInspectedEndpointId(null)}
+        onActionComplete={() => {
+          void refresh();
+        }}
+      />
     </div>
   );
 }

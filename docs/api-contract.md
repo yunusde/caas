@@ -85,7 +85,7 @@ Optional query params: `?service_id=...&auth_safety=...`
 - **Response** (`200 OK`): `ListEndpointsResponse` `{ "endpoints": EndpointProfile[] }`
 
 ### `GET /api/v1/endpoints/{id}`
-- **Response** (`200 OK`): `EndpointDetailResponse` `{ "endpoint": EndpointProfile, "suggestion": Suggestion|null, "rule": RuleWithStats|null, "stability_samples": StabilitySample[] }`
+- **Response** (`200 OK`): `EndpointDetailResponse` `{ "endpoint": EndpointProfile, "suggestion": Suggestion|null, "rule": RuleWithStats|null, "stability_samples": StabilitySample[], "status_code_counts": Record<string, number>, "auth_diagnostics": AuthDiagnostics|null, "ttl_simulations": TTLSimulationPoint[], "concrete_keys": ConcreteKeySummary[], "recent_events": ObservedEventSample[], "breaker_events": CircuitBreakerEvent[] }`
 
 ### `GET /api/v1/suggestions`
 Optional query params: `?status=pending|shadow|live|dismissed&service_id=...`

@@ -62,11 +62,16 @@ type keyStabilityState struct {
 }
 
 type compactEvent struct {
-	timestamp    time.Time
-	concreteKey  string
-	responseHash string
-	latencyMS    int64
-	statusCode   int
+	timestamp       time.Time
+	concreteKey     string
+	responseHash    string
+	latencyMS       int64
+	statusCode      int
+	responseSize    int
+	authFingerprint string
+	cacheControl    string
+	hasSetCookie    bool
+	hashChanged     bool
 }
 
 type endpointState struct {
@@ -83,6 +88,7 @@ type endpointState struct {
 	errorCount           int64
 	totalResponseBytes   int64
 	hashChangesObserved  int64
+	statusCounts         map[int]int64
 
 	latencies       []int64
 	samplePathsSet  map[string]struct{}
@@ -273,6 +279,118 @@ func (a *Analyzer) StabilitySamples(endpointID string) []schemas.StabilitySample
 	return out
 }
 
+// EndpointDiagnostics bundles deep live telemetry for an endpoint detail view.
+type EndpointDiagnostics struct {
+	StatusCodeCounts map[string]int64
+	AuthDiagnostics  *schemas.AuthDiagnostics
+	TTLSimulations   []schemas.TTLSimulationPoint
+	ConcreteKeys     []schemas.ConcreteKeySummary
+	RecentEvents     []schemas.ObservedEventSample
+}
+
+// DetailDiagnostics returns rich per-endpoint diagnostics (status distribution, auth proof,
+// TTL tradeoff simulations, concrete key breakdown, and recent observed requests).
+func (a *Analyzer) DetailDiagnostics(endpointID string) EndpointDiagnostics {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+
+	ep, ok := a.endpoints[endpointID]
+	if !ok {
+		return EndpointDiagnostics{}
+	}
+
+	statusMap := make(map[string]int64, len(ep.statusCounts))
+	for code, count := range ep.statusCounts {
+		statusMap[fmt.Sprintf("%d", code)] = count
+	}
+
+	agreement := 0.0
+	if ep.authCrossPairs > 0 {
+		agreement = round4(float64(ep.authCrossMatches) / float64(ep.authCrossPairs))
+	}
+	authDiag := &schemas.AuthDiagnostics{
+		SawAuth:              ep.sawAuth,
+		SawExplicitNoCache:   ep.sawExplicitNoCache,
+		DistinctAuthUsers:    len(ep.distinctAuth),
+		MaxDistinctAuthOnKey: ep.maxDistinctAuthOnKey,
+		CrossUserPairs:       ep.authCrossPairs,
+		CrossUserMatches:     ep.authCrossMatches,
+		CrossUserMismatches:  ep.authCrossMismatches,
+		AgreementRate:        agreement,
+	}
+
+	// Simulate hit rate & staleness across candidate TTL buckets.
+	simBuckets := []int{5, 10, 15, 30, 60, 120, 300}
+	ttlSims := make([]schemas.TTLSimulationPoint, 0, len(simBuckets))
+	if len(ep.eventRing) > 0 {
+		for _, ttl := range simBuckets {
+			sim := simulateTTL(ep.eventRing, ttl)
+			ttlSims = append(ttlSims, schemas.TTLSimulationPoint{
+				TTLSeconds:       ttl,
+				HitRate:          round4(sim.hitRate),
+				StalenessRate:    round4(sim.stalenessRate),
+				LoadReductionPct: round2(sim.loadReductionPct),
+				LatencySavedMS:   round2(sim.latencySavedMS),
+			})
+		}
+	}
+
+	// Concrete keys breakdown (top 25 by hits, then recency).
+	keysList := make([]schemas.ConcreteKeySummary, 0, len(ep.concreteKeys))
+	for ck, ks := range ep.concreteKeys {
+		dur := math.Max(0, ks.runLast.Sub(ks.runStart).Seconds())
+		keysList = append(keysList, schemas.ConcreteKeySummary{
+			ConcreteKey:          ck,
+			CurrentHash:          ks.lastHash,
+			CurrentRunHits:       ks.runCount,
+			CurrentStableSeconds: round2(dur),
+			DistinctAuthCount:    len(ks.authHashes),
+			FirstSeen:            ks.runStart,
+			LastSeen:             ks.runLast,
+		})
+	}
+	sort.Slice(keysList, func(i, j int) bool {
+		if keysList[i].CurrentRunHits != keysList[j].CurrentRunHits {
+			return keysList[i].CurrentRunHits > keysList[j].CurrentRunHits
+		}
+		return keysList[i].LastSeen.After(keysList[j].LastSeen)
+	})
+	if len(keysList) > 25 {
+		keysList = keysList[:25]
+	}
+
+	// Latest 30 observed events (newest first).
+	const maxRecent = 30
+	startIdx := 0
+	if len(ep.eventRing) > maxRecent {
+		startIdx = len(ep.eventRing) - maxRecent
+	}
+	recent := make([]schemas.ObservedEventSample, 0, len(ep.eventRing)-startIdx)
+	for i := len(ep.eventRing) - 1; i >= startIdx; i-- {
+		ev := ep.eventRing[i]
+		recent = append(recent, schemas.ObservedEventSample{
+			Timestamp:       ev.timestamp,
+			ConcreteKey:     ev.concreteKey,
+			StatusCode:      ev.statusCode,
+			LatencyMS:       ev.latencyMS,
+			ResponseSize:    ev.responseSize,
+			ResponseHash:    ev.responseHash,
+			HashChanged:     ev.hashChanged,
+			AuthFingerprint: ev.authFingerprint,
+			CacheControl:    ev.cacheControl,
+			HasSetCookie:    ev.hasSetCookie,
+		})
+	}
+
+	return EndpointDiagnostics{
+		StatusCodeCounts: statusMap,
+		AuthDiagnostics:  authDiag,
+		TTLSimulations:   ttlSims,
+		ConcreteKeys:     keysList,
+		RecentEvents:     recent,
+	}
+}
+
 func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 	serviceID := strings.TrimSpace(ev.ServiceID)
 	if serviceID == "" {
@@ -303,6 +421,7 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			routeTemplate:  routeTemplate,
 			firstSeen:      ts,
 			lastSeen:       ts,
+			statusCounts:   make(map[int]int64),
 			samplePathsSet: make(map[string]struct{}),
 			concreteKeys:   make(map[string]*keyStabilityState),
 			distinctAuth:   make(map[string]struct{}),
@@ -319,6 +438,10 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 
 	ep.totalRequests++
 	ep.totalResponseBytes += int64(ev.ResponseSize)
+	if ep.statusCounts == nil {
+		ep.statusCounts = make(map[int]int64)
+	}
+	ep.statusCounts[ev.ResponseStatus]++
 	if ev.ResponseStatus >= 200 && ev.ResponseStatus < 300 {
 		ep.cacheableStatusCount++
 	}
@@ -348,16 +471,8 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 
 	concreteKey := keys.GenerateConcreteKey(method, path, ev.Query)
 
-	// Record event for replay simulation.
-	ep.appendCompactEvent(compactEvent{
-		timestamp:    ts,
-		concreteKey:  concreteKey,
-		responseHash: ev.ResponseHash,
-		latencyMS:    ev.LatencyMS,
-		statusCode:   ev.ResponseStatus,
-	}, a.cfg.EventRingSize)
-
 	// Per-concrete-key hash stability tracking.
+	hashChanged := false
 	ks, exists := ep.concreteKeys[concreteKey]
 	if !exists {
 		if len(ep.concreteKeys) >= a.cfg.MaxConcreteKeys {
@@ -384,6 +499,7 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			ks.runCount++
 		} else {
 			// Hash changed: record observed stability duration for the completed run.
+			hashChanged = true
 			stableSec := 0.0
 			if ks.runCount >= 2 {
 				stableSec = math.Max(0, ks.runLast.Sub(ks.runStart).Seconds())
@@ -405,6 +521,20 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			ks.lastCheckpointCount = 0
 		}
 	}
+
+	// Record event for replay simulation & detail inspection.
+	ep.appendCompactEvent(compactEvent{
+		timestamp:       ts,
+		concreteKey:     concreteKey,
+		responseHash:    ev.ResponseHash,
+		latencyMS:       ev.LatencyMS,
+		statusCode:      ev.ResponseStatus,
+		responseSize:    ev.ResponseSize,
+		authFingerprint: ev.AuthFingerprint,
+		cacheControl:    ev.ResponseCacheCtl,
+		hasSetCookie:    ev.HasSetCookie,
+		hashChanged:     hashChanged,
+	}, a.cfg.EventRingSize)
 
 	// Auth-variance safety tracking.
 	hasAuth := ev.HasAuthHeader || ev.AuthFingerprint != ""

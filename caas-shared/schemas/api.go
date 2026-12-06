@@ -76,21 +76,73 @@ type ListEndpointsResponse struct {
 	Endpoints []EndpointProfile `json:"endpoints"`
 }
 
-// StabilityBucket represents one point in an endpoint's stability history.
+// StabilitySample represents one point in an endpoint's stability history.
 type StabilitySample struct {
+	ConcreteKey   string    `json:"concrete_key"`
+	StableSeconds float64   `json:"stable_seconds"`
+	HitCount      int       `json:"hit_count"`
+	HashChanged   bool      `json:"hash_changed"`
+	ObservedAt    time.Time `json:"observed_at"`
+}
+
+// ConcreteKeySummary describes live stability tracking state for one concrete URL+query key.
+type ConcreteKeySummary struct {
+	ConcreteKey          string    `json:"concrete_key"`
+	CurrentHash          string    `json:"current_hash"`
+	CurrentRunHits       int       `json:"current_run_hits"`
+	CurrentStableSeconds float64   `json:"current_stable_seconds"`
+	DistinctAuthCount    int       `json:"distinct_auth_count"`
+	FirstSeen            time.Time `json:"first_seen"`
+	LastSeen             time.Time `json:"last_seen"`
+}
+
+// ObservedEventSample is a privacy-safe recent upstream request observed for an endpoint.
+type ObservedEventSample struct {
+	Timestamp       time.Time `json:"timestamp"`
 	ConcreteKey     string    `json:"concrete_key"`
-	StableSeconds   float64   `json:"stable_seconds"`
-	HitCount        int       `json:"hit_count"`
+	StatusCode      int       `json:"status_code"`
+	LatencyMS       int64     `json:"latency_ms"`
+	ResponseSize    int       `json:"response_size_bytes"`
+	ResponseHash    string    `json:"response_hash"`
 	HashChanged     bool      `json:"hash_changed"`
-	ObservedAt      time.Time `json:"observed_at"`
+	AuthFingerprint string    `json:"auth_fingerprint,omitempty"`
+	CacheControl    string    `json:"cache_control,omitempty"`
+	HasSetCookie    bool      `json:"has_set_cookie,omitempty"`
+}
+
+// TTLSimulationPoint projects cache hit rate and staleness for a candidate TTL bucket.
+type TTLSimulationPoint struct {
+	TTLSeconds       int     `json:"ttl_seconds"`
+	HitRate          float64 `json:"hit_rate"`
+	StalenessRate    float64 `json:"staleness_rate"`
+	LoadReductionPct float64 `json:"load_reduction_pct"`
+	LatencySavedMS   float64 `json:"latency_saved_ms"`
+}
+
+// AuthDiagnostics summarizes cross-user response hash verification for an endpoint.
+type AuthDiagnostics struct {
+	SawAuth              bool    `json:"saw_auth"`
+	SawExplicitNoCache   bool    `json:"saw_explicit_no_cache"`
+	DistinctAuthUsers    int     `json:"distinct_auth_users"`
+	MaxDistinctAuthOnKey int     `json:"max_distinct_auth_on_key"`
+	CrossUserPairs       int64   `json:"cross_user_pairs"`
+	CrossUserMatches     int64   `json:"cross_user_matches"`
+	CrossUserMismatches  int64   `json:"cross_user_mismatches"`
+	AgreementRate        float64 `json:"agreement_rate"`
 }
 
 // EndpointDetailResponse provides deep inspection data for a single endpoint profile.
 type EndpointDetailResponse struct {
-	Endpoint         EndpointProfile   `json:"endpoint"`
-	Suggestion       *Suggestion       `json:"suggestion,omitempty"`
-	Rule             *RuleWithStats    `json:"rule,omitempty"`
-	StabilitySamples []StabilitySample `json:"stability_samples,omitempty"`
+	Endpoint         EndpointProfile       `json:"endpoint"`
+	Suggestion       *Suggestion           `json:"suggestion,omitempty"`
+	Rule             *RuleWithStats        `json:"rule,omitempty"`
+	StabilitySamples []StabilitySample     `json:"stability_samples,omitempty"`
+	StatusCodeCounts map[string]int64      `json:"status_code_counts,omitempty"`
+	AuthDiagnostics  *AuthDiagnostics      `json:"auth_diagnostics,omitempty"`
+	TTLSimulations   []TTLSimulationPoint  `json:"ttl_simulations,omitempty"`
+	ConcreteKeys     []ConcreteKeySummary  `json:"concrete_keys,omitempty"`
+	RecentEvents     []ObservedEventSample `json:"recent_events,omitempty"`
+	BreakerEvents    []CircuitBreakerEvent `json:"breaker_events,omitempty"`
 }
 
 // ListSuggestionsResponse wraps generated cache suggestions.
