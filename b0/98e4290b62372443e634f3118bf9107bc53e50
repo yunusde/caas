@@ -1,0 +1,30 @@
+caas-cp/api/server.go
+  h_b1da08519317bf 92-93,458-474
+caas-cp/store/repository.go
+  h_b1da08519317bf 55-56
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 1173-1196
+caas-ui/src/App.tsx
+  h_b1da08519317bf 122-132,418
+caas-ui/src/api/client.ts
+  h_b1da08519317bf 266-277
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 267-280,933-948
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 11,18,37,42,70,82,87,89-117,139-144,154-171,378,393-398,410-428,494-496,670,684-728,731,739-747,751-811,814-815,817-832,836-837
+deploy/docker-compose.full.yml
+  h_b1da08519317bf 9,18,22,39,64,75,88,99,117
+go.work.sum
+  h_b1da08519317bf 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b098e4290b62372443e634f3118bf9107bc53e50",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
