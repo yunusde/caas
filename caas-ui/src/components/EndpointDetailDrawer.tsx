@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Terminal,
+  TrendingDown,
   X,
 } from 'lucide-react';
 import {
@@ -50,6 +51,7 @@ import {
   formatPctValue,
   formatRatePct,
   formatRelativeTime,
+  formatTimeSaved,
 } from '../utils/format';
 import {
   AuthSafetyBadge,
@@ -824,6 +826,72 @@ export function EndpointDetailDrawer({
                       sub={`${ruleWithStats.stats.canary_match}✓ / ${ruleWithStats.stats.canary_mismatch}✗ (max ${formatRatePct(ruleWithStats.rule.max_drift_rate)})`}
                     />
                   </div>
+                  {(ruleWithStats.stats.requests_saved > 0 || ruleWithStats.rule.phase === 'live') && (
+                    <div className="mt-3 rounded-lg border border-emerald-200/80 bg-emerald-50/60 p-3 dark:border-emerald-500/25 dark:bg-emerald-950/20">
+                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        <TrendingDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Realized Cache Benefits
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded-md border border-emerald-200/70 bg-white/85 px-2.5 py-2 dark:border-emerald-500/20 dark:bg-surface-900/80">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Requests Saved
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                            {formatNumber(ruleWithStats.stats.requests_saved)}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">upstream calls avoided</p>
+                        </div>
+
+                        <div className="rounded-md border border-sky-200/70 bg-white/85 px-2.5 py-2 dark:border-sky-500/20 dark:bg-surface-900/80">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Total Time Saved
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-sky-700 dark:text-sky-300">
+                            {formatTimeSaved(ruleWithStats.stats.total_time_saved_ms)}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">cumulative wait saved</p>
+                        </div>
+
+                        <div className="rounded-md border border-cyan-200/70 bg-white/85 px-2.5 py-2 dark:border-cyan-500/20 dark:bg-surface-900/80">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Bandwidth Saved
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-cyan-700 dark:text-cyan-300">
+                            {formatBytes(ruleWithStats.stats.bytes_saved)}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">offloaded payload</p>
+                        </div>
+
+                        <div className="rounded-md border border-emerald-200/70 bg-white/85 px-2.5 py-2 dark:border-emerald-500/20 dark:bg-surface-900/80">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Baseline → Hit Latency
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                            {ruleWithStats.stats.baseline_upstream_ms > 0 ? (
+                              <span className="inline-flex flex-wrap items-center gap-1">
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  {formatLatency(ruleWithStats.stats.baseline_upstream_ms)}
+                                </span>
+                                <ArrowRight className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                <span className="text-emerald-700 dark:text-emerald-300">
+                                  {formatLatency(ruleWithStats.stats.avg_hit_latency_ms)}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500">—</span>
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            {ruleWithStats.stats.baseline_upstream_ms > 0 &&
+                            ruleWithStats.stats.baseline_upstream_ms > ruleWithStats.stats.avg_hit_latency_ms
+                              ? `-${(((ruleWithStats.stats.baseline_upstream_ms - ruleWithStats.stats.avg_hit_latency_ms) / ruleWithStats.stats.baseline_upstream_ms) * 100).toFixed(1)}% faster on hit`
+                              : 'baseline vs cache hit'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

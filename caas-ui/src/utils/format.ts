@@ -40,7 +40,30 @@ export function formatBytes(bytes: number | undefined | null): string {
   if (!bytes || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatTimeSaved(ms: number | undefined | null): string {
+  if (ms === undefined || ms === null || Number.isNaN(ms) || ms <= 0) return '0ms';
+  if (ms < 999.5) {
+    if (ms < 1) return `${ms.toFixed(1)}ms`;
+    return `${Math.round(ms)}ms`;
+  }
+  const seconds = ms / 1000;
+  if (seconds < 59.95) {
+    return `${seconds.toFixed(1)}s`;
+  }
+  const totalSeconds = Math.round(seconds);
+  if (totalSeconds < 3600) {
+    const mins = Math.floor(totalSeconds / 60);
+    const remSec = totalSeconds % 60;
+    return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
+  }
+  const totalMinutes = Math.round(ms / 60_000);
+  const hrs = Math.floor(totalMinutes / 60);
+  const remMin = totalMinutes % 60;
+  return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
 }
 
 export function formatLatency(ms: number | undefined | null): string {

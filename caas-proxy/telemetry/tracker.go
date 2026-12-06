@@ -66,7 +66,7 @@ func (t *Tracker) RecordCanary(rule schemas.CacheRule, outcome string) {
 	}
 }
 
-func (t *Tracker) RecordLiveOutcome(rule schemas.CacheRule, result string, latencyMS int64) {
+func (t *Tracker) RecordLiveOutcome(rule schemas.CacheRule, result string, latencyMS int64, bodyBytes int64) {
 	if rule.RuleID == "" {
 		return
 	}
@@ -76,12 +76,25 @@ func (t *Tracker) RecordLiveOutcome(rule schemas.CacheRule, result string, laten
 	switch result {
 	case "hit_l1":
 		d.HitL1++
+		d.HitLatencyMS += latencyMS
+		if bodyBytes > 0 {
+			d.BytesSaved += bodyBytes
+		}
 	case "hit_l2":
 		d.HitL2++
+		d.HitLatencyMS += latencyMS
+		if bodyBytes > 0 {
+			d.BytesSaved += bodyBytes
+		}
 	case "miss":
 		d.Miss++
+		d.MissLatencyMS += latencyMS
 	case "stale":
 		d.Stale++
+		d.HitLatencyMS += latencyMS
+		if bodyBytes > 0 {
+			d.BytesSaved += bodyBytes
+		}
 	}
 	d.TotalLatencyMS += latencyMS
 	d.RequestCount++
@@ -129,6 +142,9 @@ func (t *Tracker) RestoreDeltas(deltas []schemas.RuleTelemetryDelta) {
 		d.Miss += src.Miss
 		d.Stale += src.Stale
 		d.TotalLatencyMS += src.TotalLatencyMS
+		d.HitLatencyMS += src.HitLatencyMS
+		d.MissLatencyMS += src.MissLatencyMS
+		d.BytesSaved += src.BytesSaved
 		d.RequestCount += src.RequestCount
 	}
 }

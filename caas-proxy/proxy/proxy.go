@@ -268,7 +268,7 @@ func (p *Proxy) handleLive(
 		elapsed := time.Since(start).Milliseconds()
 		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, result, start)
 		if p.tracker != nil {
-			p.tracker.RecordLiveOutcome(rule, result, elapsed)
+			p.tracker.RecordLiveOutcome(rule, result, elapsed, int64(len(cached.Body)))
 		}
 
 		// Proactive Background Refresh (SWR)
@@ -340,7 +340,7 @@ func (p *Proxy) handleLive(
 			elapsed := time.Since(start).Milliseconds()
 			p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start)
 			if p.tracker != nil {
-				p.tracker.RecordLiveOutcome(rule, "stale", elapsed)
+				p.tracker.RecordLiveOutcome(rule, "stale", elapsed, int64(len(cached.Body)))
 			}
 			return
 		}
@@ -357,7 +357,7 @@ func (p *Proxy) handleLive(
 		elapsed := time.Since(start).Milliseconds()
 		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "stale", start)
 		if p.tracker != nil {
-			p.tracker.RecordLiveOutcome(rule, "stale", elapsed)
+			p.tracker.RecordLiveOutcome(rule, "stale", elapsed, int64(len(cached.Body)))
 		}
 		return
 	}
@@ -367,7 +367,7 @@ func (p *Proxy) handleLive(
 	elapsed := time.Since(start).Milliseconds()
 	p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseLive, "miss", start)
 	if p.tracker != nil {
-		p.tracker.RecordLiveOutcome(rule, "miss", elapsed)
+		p.tracker.RecordLiveOutcome(rule, "miss", elapsed, 0)
 	}
 	p.emitEvent(target, r, reqBody, upRes, traceID)
 }

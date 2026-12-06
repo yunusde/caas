@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
+  Clock,
   Eraser,
+  HardDriveDownload,
   Loader2,
   Pencil,
   Plus,
@@ -12,6 +15,8 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  TrendingDown,
+  Zap,
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
@@ -22,11 +27,13 @@ import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useToast } from '../context/ToastContext';
 import {
+  formatBytes,
   formatDuration,
   formatLatency,
   formatNumber,
   formatRatePct,
   formatRelativeTime,
+  formatTimeSaved,
 } from '../utils/format';
 
 interface LiveRulesPageProps {
@@ -432,6 +439,61 @@ export function LiveRulesPage({
                         Rate {formatRatePct(rule.canary_sample_rate)} · Stale-if-Err {formatDuration(rule.stale_if_error_seconds)}
                       </span>
                     </div>
+                  </div>
+                </div>
+
+                {/* Realized Benefits Strip */}
+                <div className="flex flex-wrap items-center gap-2 border-t border-emerald-200/75 bg-emerald-50/50 px-5 py-2.5 dark:border-emerald-500/20 dark:bg-emerald-950/20">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    <TrendingDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Realized Benefits
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-emerald-500/25 dark:bg-surface-900/80 dark:text-slate-300">
+                      <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-slate-500 dark:text-slate-400">Requests Saved:</span>
+                      <strong className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                        {formatNumber(stats.requests_saved)}
+                      </strong>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">upstream calls avoided</span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-sky-500/25 dark:bg-surface-900/80 dark:text-slate-300">
+                      <Clock className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+                      <span className="text-slate-500 dark:text-slate-400">Total Time Saved:</span>
+                      <strong className="font-mono font-semibold text-sky-700 dark:text-sky-300">
+                        {formatTimeSaved(stats.total_time_saved_ms)}
+                      </strong>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-cyan-500/25 dark:bg-surface-900/80 dark:text-slate-300">
+                      <HardDriveDownload className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
+                      <span className="text-slate-500 dark:text-slate-400">Bandwidth Offloaded:</span>
+                      <strong className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">
+                        {formatBytes(stats.bytes_saved)}
+                      </strong>
+                    </span>
+
+                    {stats.baseline_upstream_ms > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-emerald-500/25 dark:bg-surface-900/80 dark:text-slate-300">
+                        <span className="text-slate-500 dark:text-slate-400">Latency Drop:</span>
+                        <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                          <span className="text-slate-600 dark:text-slate-400">
+                            {formatLatency(stats.baseline_upstream_ms)}
+                          </span>
+                          <ArrowRight className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            {formatLatency(stats.avg_hit_latency_ms)}
+                          </span>
+                        </span>
+                        {stats.baseline_upstream_ms > stats.avg_hit_latency_ms && (
+                          <span className="rounded bg-emerald-100 px-1 py-0.2 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                            -{(((stats.baseline_upstream_ms - stats.avg_hit_latency_ms) / stats.baseline_upstream_ms) * 100).toFixed(0)}%
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </div>
 

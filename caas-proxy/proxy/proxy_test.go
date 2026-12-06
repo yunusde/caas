@@ -676,7 +676,141 @@ func TestProxyListenPrivacyAndL2HitAndCacheKeyHeaders(t *testing.T) {
 	}
 
 	deltas := tracker.FlushDeltas()
-	if len(deltas) != 1 || deltas[0].HitL2 != 1 || deltas[0].HitL1 != 1 || deltas[0].Miss != 2 {
-		t.Fatalf("expected HitL2=1 HitL1=1 Miss=2, got %+v", deltas)
+	expectedSaved := int64(2 * len(`{"locale":"en-US"}`))
+	if len(deltas) != 1 || deltas[0].HitL2 != 1 || deltas[0].HitL1 != 1 || deltas[0].Miss != 2 ||
+		deltas[0].BytesSaved != expectedSaved ||
+		deltas[0].HitLatencyMS+deltas[0].MissLatencyMS != deltas[0].TotalLatencyMS ||
+		deltas[0].RequestCount != 4 {
+		t.Fatalf("expected HitL2=1 HitL1=1 Miss=2 BytesSaved=%d, got %+v", expectedSaved, deltas)
+	}
+}
+
+func TestProxyLiveTelemetryHitMissLatencyAndBytesSaved(t *testing.T) {
+	payload := strings.Repeat("x", 256)
+	var return500 atomic.Bool
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(25 * time.Millisecond)
+		if return500.Load() {
+			http.Error(w, "upstream down", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(payload))
+	}))
+	defer upstream.Close()
+
+	var nowMu sync.Mutex
+	curTime := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+
+	l2 := &stubL2{data: make(map[string]cache.CachedResponse)}
+	c1 := cache.NewCache(16, l2)
+	c1.SetNowFn(nowFn)
+	c2 := cache.NewCache(16, l2)
+	c2.SetNowFn(nowFn)
+
+	rtr, err := router.NewRouter("catalog", upstream.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matcher, err := rules.NewMatcher(nil, []schemas.CacheRule{
+		{
+			RuleID:              "r-telemetry",
+			Version:             1,
+			ServiceID:           "catalog",
+			Method:              "GET",
+			PathPattern:         "/catalog/items",
+			RouteTemplate:       "/catalog/items",
+			TTLSeconds:          10,
+			StaleIfErrorSeconds: 60,
+			Phase:               schemas.PhaseLive,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tracker := telemetry.NewTracker()
+	p1 := NewProxy(Options{
+		ProxyID: "p-1",
+		Router:  rtr,
+		Cache:   c1,
+		Matcher: matcher,
+		Tracker: tracker,
+		NowFn:   nowFn,
+	})
+	p2 := NewProxy(Options{
+		ProxyID: "p-2",
+		Router:  rtr,
+		Cache:   c2,
+		Matcher: matcher,
+		Tracker: tracker,
+		NowFn:   nowFn,
+	})
+
+	// 1. Miss on p1 -> MissLatencyMS >= 20ms, BytesSaved == 0.
+	recMiss := httptest.NewRecorder()
+	p1.ServeHTTP(recMiss, httptest.NewRequest(http.MethodGet, "/catalog/items", nil))
+	if recMiss.Code != 200 || recMiss.Header().Get("X-CaaS-Cache") != "MISS" {
+		t.Fatalf("expected 200 MISS, got %d %q", recMiss.Code, recMiss.Header().Get("X-CaaS-Cache"))
+	}
+	missDeltas := tracker.FlushDeltas()
+	if len(missDeltas) != 1 || missDeltas[0].Miss != 1 || missDeltas[0].MissLatencyMS < 20 ||
+		missDeltas[0].HitLatencyMS != 0 || missDeltas[0].BytesSaved != 0 ||
+		missDeltas[0].TotalLatencyMS != missDeltas[0].MissLatencyMS || missDeltas[0].RequestCount != 1 {
+		t.Fatalf("unexpected miss telemetry delta: %+v", missDeltas)
+	}
+
+	// 2. Hit L2 on p2, then Hit L1 on p2 -> BytesSaved = 2 * len(payload), MissLatencyMS == 0.
+	recL2 := httptest.NewRecorder()
+	p2.ServeHTTP(recL2, httptest.NewRequest(http.MethodGet, "/catalog/items", nil))
+	if recL2.Header().Get("X-CaaS-Cache") != "HIT-L2" {
+		t.Fatalf("expected HIT-L2, got %q", recL2.Header().Get("X-CaaS-Cache"))
+	}
+	recL1 := httptest.NewRecorder()
+	p2.ServeHTTP(recL1, httptest.NewRequest(http.MethodGet, "/catalog/items", nil))
+	if recL1.Header().Get("X-CaaS-Cache") != "HIT-L1" {
+		t.Fatalf("expected HIT-L1, got %q", recL1.Header().Get("X-CaaS-Cache"))
+	}
+	hitDeltas := tracker.FlushDeltas()
+	if len(hitDeltas) != 1 || hitDeltas[0].HitL2 != 1 || hitDeltas[0].HitL1 != 1 ||
+		hitDeltas[0].MissLatencyMS != 0 ||
+		hitDeltas[0].BytesSaved != int64(2*len(payload)) ||
+		hitDeltas[0].TotalLatencyMS != hitDeltas[0].HitLatencyMS || hitDeltas[0].RequestCount != 2 {
+		t.Fatalf("unexpected hit telemetry delta: %+v", hitDeltas)
+	}
+
+	// 3. Advance clock past TTL (within StaleIfErrorSeconds) and fail upstream with 500 -> STALE.
+	nowMu.Lock()
+	curTime = curTime.Add(15 * time.Second)
+	nowMu.Unlock()
+	return500.Store(true)
+
+	recStale500 := httptest.NewRecorder()
+	p1.ServeHTTP(recStale500, httptest.NewRequest(http.MethodGet, "/catalog/items", nil))
+	if recStale500.Code != 200 || recStale500.Header().Get("X-CaaS-Cache") != "STALE" {
+		t.Fatalf("expected 200 STALE on 500, got %d %q", recStale500.Code, recStale500.Header().Get("X-CaaS-Cache"))
+	}
+
+	// 4. Close upstream (transport error) -> STALE fallback via err != nil path.
+	upstream.Close()
+	recStaleErr := httptest.NewRecorder()
+	p1.ServeHTTP(recStaleErr, httptest.NewRequest(http.MethodGet, "/catalog/items", nil))
+	if recStaleErr.Code != 200 || recStaleErr.Header().Get("X-CaaS-Cache") != "STALE" {
+		t.Fatalf("expected 200 STALE on transport error, got %d %q", recStaleErr.Code, recStaleErr.Header().Get("X-CaaS-Cache"))
+	}
+
+	staleDeltas := tracker.FlushDeltas()
+	if len(staleDeltas) != 1 || staleDeltas[0].Stale != 2 ||
+		staleDeltas[0].MissLatencyMS != 0 ||
+		staleDeltas[0].HitLatencyMS < 20 ||
+		staleDeltas[0].BytesSaved != int64(2*len(payload)) ||
+		staleDeltas[0].TotalLatencyMS != staleDeltas[0].HitLatencyMS || staleDeltas[0].RequestCount != 2 {
+		t.Fatalf("unexpected stale telemetry delta: %+v", staleDeltas)
 	}
 }

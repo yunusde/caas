@@ -69,6 +69,12 @@ export interface RuleRuntimeStats {
   stale: number;
   hit_rate: number;
   avg_latency_ms: number;
+  avg_hit_latency_ms: number;
+  avg_miss_latency_ms: number;
+  baseline_upstream_ms: number;
+  requests_saved: number;
+  total_time_saved_ms: number;
+  bytes_saved: number;
   updated_at: string;
 }
 
@@ -149,6 +155,20 @@ export interface CircuitBreakerEvent {
   timestamp: string;
 }
 
+export interface CacheBenefits {
+  upstream_requests_avoided: number;
+  total_requests_observed: number;
+  traffic_reduction_pct: number;
+  total_time_saved_ms: number;
+  avg_baseline_latency_ms: number;
+  avg_served_latency_ms: number;
+  latency_reduction_pct: number;
+  bandwidth_saved_bytes: number;
+  potential_saved_req_per_min: number;
+  potential_time_saved_ms_per_min: number;
+  potential_suggestions_count: number;
+}
+
 export interface OverviewStats {
   connected_proxies: number;
   services_count: number;
@@ -161,6 +181,7 @@ export interface OverviewStats {
   total_cache_misses: number;
   avg_shadow_accuracy: number;
   estimated_saved_req_per_min: number;
+  benefits: CacheBenefits;
   recent_breaker_events: CircuitBreakerEvent[];
 }
 

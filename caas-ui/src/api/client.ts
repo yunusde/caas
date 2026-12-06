@@ -1,5 +1,6 @@
 import type {
   AuthSafety,
+  CacheBenefits,
   CircuitBreakerEvent,
   CreateRuleRequest,
   CreateServiceRequest,
@@ -16,6 +17,7 @@ import type {
   PurgeRuleResponse,
   RollbackRuleRequest,
   RulePhase,
+  RuleRuntimeStats,
   RuleWithStats,
   ServiceRoute,
   ShadowSuggestionRequest,
@@ -23,6 +25,39 @@ import type {
   SuggestionStatus,
   UpdateRuleRequest,
 } from './types';
+
+export const DEFAULT_CACHE_BENEFITS: CacheBenefits = {
+  upstream_requests_avoided: 0,
+  total_requests_observed: 0,
+  traffic_reduction_pct: 0,
+  total_time_saved_ms: 0,
+  avg_baseline_latency_ms: 0,
+  avg_served_latency_ms: 0,
+  latency_reduction_pct: 0,
+  bandwidth_saved_bytes: 0,
+  potential_saved_req_per_min: 0,
+  potential_time_saved_ms_per_min: 0,
+  potential_suggestions_count: 0,
+};
+
+function normalizeRuleStats(stats: RuleRuntimeStats): RuleRuntimeStats {
+  return {
+    ...stats,
+    avg_hit_latency_ms: stats.avg_hit_latency_ms ?? 0,
+    avg_miss_latency_ms: stats.avg_miss_latency_ms ?? 0,
+    baseline_upstream_ms: stats.baseline_upstream_ms ?? 0,
+    requests_saved: stats.requests_saved ?? 0,
+    total_time_saved_ms: stats.total_time_saved_ms ?? 0,
+    bytes_saved: stats.bytes_saved ?? 0,
+  };
+}
+
+function normalizeRuleWithStats(item: RuleWithStats): RuleWithStats {
+  return {
+    ...item,
+    stats: normalizeRuleStats(item.stats),
+  };
+}
 
 // When served from caas-cp or behind Vite/Nginx proxy, leave VITE_API_BASE empty to use same-origin /api/v1.
 // When VITE_API_BASE is explicitly provided (e.g. http://localhost:8085), send requests directly there.
@@ -98,6 +133,10 @@ export const api = {
     const data = await request<OverviewStats>('/api/v1/overview');
     return {
       ...data,
+      benefits: {
+        ...DEFAULT_CACHE_BENEFITS,
+        ...(data.benefits ?? {}),
+      },
       recent_breaker_events: data.recent_breaker_events ?? [],
     };
   },
@@ -133,6 +172,7 @@ export const api = {
         ...data.endpoint,
         sample_paths: data.endpoint.sample_paths ?? [],
       },
+      rule: data.rule ? normalizeRuleWithStats(data.rule) : data.rule,
       stability_samples: data.stability_samples ?? [],
       status_code_counts: data.status_code_counts ?? {},
       ttl_simulations: data.ttl_simulations ?? [],
@@ -176,7 +216,7 @@ export const api = {
     });
     return {
       ruleset_version: data.ruleset_version ?? 0,
-      rules: data.rules ?? [],
+      rules: (data.rules ?? []).map(normalizeRuleWithStats),
     };
   },
 

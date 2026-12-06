@@ -725,6 +725,68 @@ func (m *Manager) evaluateCircuitBreaker(ctx context.Context, delta schemas.Rule
 
 // --- Read Helpers & Dashboard Overview ---
 
+func endpointKey(serviceID, method, routeTemplate string) string {
+	return serviceID + "|" + method + "|" + routeTemplate
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+func enrichRuleStats(st schemas.RuleRuntimeStats, ep *schemas.EndpointProfile) schemas.RuleRuntimeStats {
+	requestsSaved := st.HitL1 + st.HitL2 + st.Stale
+	if st.RequestsSaved == 0 && requestsSaved > 0 {
+		st.RequestsSaved = requestsSaved
+	}
+
+	baseline := st.AvgMissLatencyMS
+	if ep != nil && ep.LatencyP50MS > 0 {
+		baseline = ep.LatencyP50MS
+	}
+	st.BaselineUpstreamMS = round2(baseline)
+
+	avgHit := st.AvgHitLatencyMS
+	if avgHit <= 0 && st.RequestsSaved > 0 && st.AvgLatencyMS > 0 {
+		avgHit = st.AvgLatencyMS
+		if baseline > 0 && avgHit > baseline {
+			avgHit = baseline
+		}
+	}
+	st.AvgHitLatencyMS = round2(avgHit)
+	st.AvgMissLatencyMS = round2(st.AvgMissLatencyMS)
+
+	if st.RequestsSaved > 0 && baseline > 0 {
+		savedPerReq := baseline - avgHit
+		if savedPerReq < 0 {
+			savedPerReq = 0
+		}
+		st.TotalTimeSavedMS = round2(float64(st.RequestsSaved) * savedPerReq)
+	}
+
+	if st.BytesSaved == 0 && st.RequestsSaved > 0 && ep != nil && ep.AvgResponseBytes > 0 {
+		st.BytesSaved = st.RequestsSaved * ep.AvgResponseBytes
+	}
+
+	return st
+}
+
+func (m *Manager) findEndpointProfile(ctx context.Context, serviceID, method, routeTemplate string) *schemas.EndpointProfile {
+	epID := analyzer.EndpointID(serviceID, method, routeTemplate)
+	if ep, err := m.repo.GetEndpoint(ctx, epID); err == nil && ep != nil {
+		return ep
+	}
+	endpoints, err := m.repo.ListEndpoints(ctx, serviceID, "")
+	if err != nil {
+		return nil
+	}
+	for i := range endpoints {
+		if endpoints[i].ServiceID == serviceID && endpoints[i].Method == method && endpoints[i].RouteTemplate == routeTemplate {
+			return &endpoints[i]
+		}
+	}
+	return nil
+}
+
 func (m *Manager) ListRulesWithStats(ctx context.Context, phase, serviceID string) (*schemas.ListRulesResponse, error) {
 	ver, err := m.repo.GetRulesetVersion(ctx)
 	if err != nil {
@@ -738,6 +800,15 @@ func (m *Manager) ListRulesWithStats(ctx context.Context, phase, serviceID strin
 	if err != nil {
 		return nil, err
 	}
+	endpoints, err := m.repo.ListEndpoints(ctx, serviceID, "")
+	if err != nil {
+		return nil, err
+	}
+	epByKey := make(map[string]*schemas.EndpointProfile, len(endpoints))
+	for i := range endpoints {
+		ep := &endpoints[i]
+		epByKey[endpointKey(ep.ServiceID, ep.Method, ep.RouteTemplate)] = ep
+	}
 
 	out := make([]schemas.RuleWithStats, 0, len(ruleList))
 	for _, r := range ruleList {
@@ -745,6 +816,7 @@ func (m *Manager) ListRulesWithStats(ctx context.Context, phase, serviceID strin
 		if !ok {
 			st = schemas.RuleRuntimeStats{RuleID: r.RuleID}
 		}
+		st = enrichRuleStats(st, epByKey[endpointKey(r.ServiceID, r.Method, r.RouteTemplate)])
 		out = append(out, schemas.RuleWithStats{Rule: r, Stats: st})
 	}
 	return &schemas.ListRulesResponse{
@@ -765,7 +837,9 @@ func (m *Manager) GetRuleWithStatsByEndpoint(ctx context.Context, serviceID, met
 	if err != nil {
 		return nil, err
 	}
-	return &schemas.RuleWithStats{Rule: *rule, Stats: *st}, nil
+	ep := m.findEndpointProfile(ctx, serviceID, method, routeTemplate)
+	enriched := enrichRuleStats(*st, ep)
+	return &schemas.RuleWithStats{Rule: *rule, Stats: enriched}, nil
 }
 
 func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) {
@@ -797,9 +871,14 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		breakerEvents = []schemas.CircuitBreakerEvent{}
 	}
 
-	epRPM := make(map[string]float64, len(endpoints))
-	for _, ep := range endpoints {
-		epRPM[ep.ServiceID+"|"+ep.Method+"|"+ep.RouteTemplate] = ep.RequestsPerMinute
+	epByKey := make(map[string]*schemas.EndpointProfile, len(endpoints))
+	epByID := make(map[string]*schemas.EndpointProfile, len(endpoints))
+	var totalEndpointRequests int64
+	for i := range endpoints {
+		ep := &endpoints[i]
+		epByKey[endpointKey(ep.ServiceID, ep.Method, ep.RouteTemplate)] = ep
+		epByID[ep.ID] = ep
+		totalEndpointRequests += ep.TotalRequests
 	}
 
 	pendingSuggestions := 0
@@ -809,10 +888,32 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		schemas.SuggestionLive:      0,
 		schemas.SuggestionDismissed: 0,
 	}
+	var potentialSuggestionsCount int
+	var potentialSavedReqPerMin float64
+	var potentialTimeSavedMSPerMin float64
 	for _, s := range suggestions {
 		sugCounts[s.Status]++
 		if s.Status == schemas.SuggestionPending {
 			pendingSuggestions++
+		}
+		if s.Status == schemas.SuggestionPending || s.Status == schemas.SuggestionShadow {
+			potentialSuggestionsCount++
+			ep := epByKey[endpointKey(s.ServiceID, s.Method, s.RouteTemplate)]
+			if ep == nil && s.EndpointID != "" {
+				ep = epByID[s.EndpointID]
+			}
+			if ep != nil && ep.RequestsPerMinute > 0 {
+				hitRate := s.SimulatedHitRate
+				if hitRate <= 0 && s.EstimatedLoadReductionPct > 0 {
+					hitRate = s.EstimatedLoadReductionPct / 100.0
+				}
+				if hitRate > 0 {
+					potentialSavedReqPerMin += ep.RequestsPerMinute * hitRate
+				}
+				if s.EstimatedLatencySavedMS > 0 {
+					potentialTimeSavedMSPerMin += ep.RequestsPerMinute * s.EstimatedLatencySavedMS
+				}
+			}
 		}
 	}
 	for status, cnt := range sugCounts {
@@ -824,6 +925,13 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 	var totalShadowMatch, totalShadowMismatch int64
 	var estimatedSavedReqMin float64
 
+	var upstreamRequestsAvoided int64
+	var totalTimeSavedMS float64
+	var bandwidthSavedBytes int64
+	var weightedLatencyReqs int64
+	var baselineLatencySum float64
+	var servedLatencySum float64
+
 	for _, r := range allRules {
 		switch r.Phase {
 		case schemas.PhaseShadow:
@@ -832,10 +940,15 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 			liveCount++
 		}
 
-		st, ok := statsMap[r.RuleID]
+		rawStats, ok := statsMap[r.RuleID]
 		if !ok {
 			continue
 		}
+		ep := epByKey[endpointKey(r.ServiceID, r.Method, r.RouteTemplate)]
+		rawHitMS := rawStats.AvgHitLatencyMS
+		rawMissMS := rawStats.AvgMissLatencyMS
+		st := enrichRuleStats(rawStats, ep)
+
 		hits := st.HitL1 + st.HitL2
 		totalHits += hits
 		totalMisses += st.Miss
@@ -843,9 +956,32 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		totalShadowMatch += st.ShadowMatch
 		totalShadowMismatch += st.ShadowMismatch
 
+		upstreamRequestsAvoided += st.RequestsSaved
+		totalTimeSavedMS += st.TotalTimeSavedMS
+		bandwidthSavedBytes += st.BytesSaved
+
+		totalRuleReqs := st.RequestsSaved + st.Miss
+		if totalRuleReqs > 0 && st.BaselineUpstreamMS > 0 {
+			weightedLatencyReqs += totalRuleReqs
+			baselineLatencySum += float64(totalRuleReqs) * st.BaselineUpstreamMS
+
+			hasSplit := (st.RequestsSaved == 0 || rawHitMS > 0) && (st.Miss == 0 || rawMissMS > 0)
+			if hasSplit {
+				servedLatencySum += float64(st.RequestsSaved)*rawHitMS + float64(st.Miss)*rawMissMS
+			} else if st.AvgLatencyMS > 0 {
+				servedLatencySum += float64(totalRuleReqs) * st.AvgLatencyMS
+			} else {
+				missLat := st.AvgMissLatencyMS
+				if missLat <= 0 {
+					missLat = st.BaselineUpstreamMS
+				}
+				servedLatencySum += float64(st.RequestsSaved)*st.AvgHitLatencyMS + float64(st.Miss)*missLat
+			}
+		}
+
 		if r.Phase == schemas.PhaseLive && st.HitRate > 0 {
-			if rpm, ok := epRPM[r.ServiceID+"|"+r.Method+"|"+r.RouteTemplate]; ok && rpm > 0 {
-				estimatedSavedReqMin += rpm * st.HitRate
+			if ep != nil && ep.RequestsPerMinute > 0 {
+				estimatedSavedReqMin += ep.RequestsPerMinute * st.HitRate
 			}
 		}
 	}
@@ -859,6 +995,27 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		avgShadowAccuracy = float64(totalShadowMatch) / float64(denom)
 	}
 
+	totalRequestsObserved := totalEndpointRequests + upstreamRequestsAvoided
+	trafficReductionPct := 0.0
+	if totalRequestsObserved > 0 {
+		trafficReductionPct = (float64(upstreamRequestsAvoided) / float64(totalRequestsObserved)) * 100.0
+	}
+
+	var avgBaselineMS, avgServedMS, latencyReductionPct float64
+	if weightedLatencyReqs > 0 {
+		avgBaselineMS = baselineLatencySum / float64(weightedLatencyReqs)
+		avgServedMS = servedLatencySum / float64(weightedLatencyReqs)
+		if avgBaselineMS > 0 {
+			latencyReductionPct = ((avgBaselineMS - avgServedMS) / avgBaselineMS) * 100.0
+			if latencyReductionPct < 0 {
+				latencyReductionPct = 0
+			}
+			if latencyReductionPct > 100 {
+				latencyReductionPct = 100
+			}
+		}
+	}
+
 	return &schemas.OverviewStats{
 		ConnectedProxies:     m.ConnectedProxies(),
 		ServicesCount:        len(services),
@@ -870,8 +1027,21 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 		TotalCacheHits:       totalHits,
 		TotalCacheMisses:     totalMisses,
 		AvgShadowAccuracy:    math.Round(avgShadowAccuracy*10000) / 10000,
-		EstimatedSavedReqMin: math.Round(estimatedSavedReqMin*100) / 100,
-		RecentBreakerEvents:  breakerEvents,
+		EstimatedSavedReqMin: round2(estimatedSavedReqMin),
+		Benefits: schemas.CacheBenefits{
+			UpstreamRequestsAvoided:    upstreamRequestsAvoided,
+			TotalRequestsObserved:      totalRequestsObserved,
+			TrafficReductionPct:        round2(trafficReductionPct),
+			TotalTimeSavedMS:           round2(totalTimeSavedMS),
+			AvgBaselineLatencyMS:       round2(avgBaselineMS),
+			AvgServedLatencyMS:         round2(avgServedMS),
+			LatencyReductionPct:        round2(latencyReductionPct),
+			BandwidthSavedBytes:        bandwidthSavedBytes,
+			PotentialSavedReqPerMin:    round2(potentialSavedReqPerMin),
+			PotentialTimeSavedMSPerMin: round2(potentialTimeSavedMSPerMin),
+			PotentialSuggestionsCount:  potentialSuggestionsCount,
+		},
+		RecentBreakerEvents: breakerEvents,
 	}, nil
 }
 

@@ -109,6 +109,9 @@ type RuleTelemetryDelta struct {
 	Miss           int64  `json:"miss"`
 	Stale          int64  `json:"stale"`
 	TotalLatencyMS int64  `json:"total_latency_ms"`
+	HitLatencyMS   int64  `json:"hit_latency_ms"`
+	MissLatencyMS  int64  `json:"miss_latency_ms"`
+	BytesSaved     int64  `json:"bytes_saved"`
 	RequestCount   int64  `json:"request_count"`
 }
 
@@ -190,21 +193,27 @@ type Suggestion struct {
 
 // RuleRuntimeStats holds accumulated telemetry for a rule across connected proxies.
 type RuleRuntimeStats struct {
-	RuleID         string    `json:"rule_id"`
-	ShadowMatch    int64     `json:"shadow_match"`
-	ShadowMismatch int64     `json:"shadow_mismatch"`
-	ShadowAccuracy float64   `json:"shadow_accuracy"`
-	CanaryMatch    int64     `json:"canary_match"`
-	CanaryMismatch int64     `json:"canary_mismatch"`
-	CanaryError    int64     `json:"canary_error"`
-	CanaryDrift    float64   `json:"canary_drift"`
-	HitL1          int64     `json:"hit_l1"`
-	HitL2          int64     `json:"hit_l2"`
-	Miss           int64     `json:"miss"`
-	Stale          int64     `json:"stale"`
-	HitRate        float64   `json:"hit_rate"`
-	AvgLatencyMS   float64   `json:"avg_latency_ms"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	RuleID             string    `json:"rule_id"`
+	ShadowMatch        int64     `json:"shadow_match"`
+	ShadowMismatch     int64     `json:"shadow_mismatch"`
+	ShadowAccuracy     float64   `json:"shadow_accuracy"`
+	CanaryMatch        int64     `json:"canary_match"`
+	CanaryMismatch     int64     `json:"canary_mismatch"`
+	CanaryError        int64     `json:"canary_error"`
+	CanaryDrift        float64   `json:"canary_drift"`
+	HitL1              int64     `json:"hit_l1"`
+	HitL2              int64     `json:"hit_l2"`
+	Miss               int64     `json:"miss"`
+	Stale              int64     `json:"stale"`
+	HitRate            float64   `json:"hit_rate"`
+	AvgLatencyMS       float64   `json:"avg_latency_ms"`
+	AvgHitLatencyMS    float64   `json:"avg_hit_latency_ms"`
+	AvgMissLatencyMS   float64   `json:"avg_miss_latency_ms"`
+	BaselineUpstreamMS float64   `json:"baseline_upstream_ms"`
+	RequestsSaved      int64     `json:"requests_saved"`
+	TotalTimeSavedMS   float64   `json:"total_time_saved_ms"`
+	BytesSaved         int64     `json:"bytes_saved"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type RuleWithStats struct {
@@ -225,6 +234,21 @@ type CircuitBreakerEvent struct {
 	Timestamp     time.Time `json:"timestamp"`
 }
 
+// CacheBenefits summarizes realized and untapped caching impact across the API estate.
+type CacheBenefits struct {
+	UpstreamRequestsAvoided    int64   `json:"upstream_requests_avoided"`
+	TotalRequestsObserved      int64   `json:"total_requests_observed"`
+	TrafficReductionPct        float64 `json:"traffic_reduction_pct"`
+	TotalTimeSavedMS           float64 `json:"total_time_saved_ms"`
+	AvgBaselineLatencyMS       float64 `json:"avg_baseline_latency_ms"`
+	AvgServedLatencyMS         float64 `json:"avg_served_latency_ms"`
+	LatencyReductionPct        float64 `json:"latency_reduction_pct"`
+	BandwidthSavedBytes        int64   `json:"bandwidth_saved_bytes"`
+	PotentialSavedReqPerMin    float64 `json:"potential_saved_req_per_min"`
+	PotentialTimeSavedMSPerMin float64 `json:"potential_time_saved_ms_per_min"`
+	PotentialSuggestionsCount  int     `json:"potential_suggestions_count"`
+}
+
 type OverviewStats struct {
 	ConnectedProxies     int                   `json:"connected_proxies"`
 	ServicesCount        int                   `json:"services_count"`
@@ -237,5 +261,6 @@ type OverviewStats struct {
 	TotalCacheMisses     int64                 `json:"total_cache_misses"`
 	AvgShadowAccuracy    float64               `json:"avg_shadow_accuracy"`
 	EstimatedSavedReqMin float64               `json:"estimated_saved_req_per_min"`
+	Benefits             CacheBenefits         `json:"benefits"`
 	RecentBreakerEvents  []CircuitBreakerEvent `json:"recent_breaker_events"`
 }

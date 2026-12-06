@@ -3,13 +3,17 @@ import {
   Activity,
   AlertOctagon,
   ArrowRight,
+  Clock,
   Cpu,
   FlaskConical,
   Gauge,
+  HardDriveDownload,
   Radio,
   Server,
   ShieldAlert,
   Sparkles,
+  Timer,
+  TrendingDown,
   Zap,
 } from 'lucide-react';
 import {
@@ -28,11 +32,20 @@ import {
   YAxis,
 } from 'recharts';
 import type { EndpointLookup } from '../App';
+import { DEFAULT_CACHE_BENEFITS } from '../api/client';
 import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
 import { AuthSafetyBadge, MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useTheme } from '../context/ThemeContext';
-import { formatDuration, formatLatency, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+import {
+  formatBytes,
+  formatDuration,
+  formatLatency,
+  formatNumber,
+  formatRatePct,
+  formatRelativeTime,
+  formatTimeSaved,
+} from '../utils/format';
 
 export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints';
 
@@ -151,9 +164,13 @@ export function OverviewPage({
     total_cache_misses: 0,
     avg_shadow_accuracy: 0,
     estimated_saved_req_per_min: 0,
+    benefits: DEFAULT_CACHE_BENEFITS,
     recent_breaker_events: [],
   };
 
+  const benefits = stats.benefits ?? DEFAULT_CACHE_BENEFITS;
+  const hasBaselineLatency = benefits.avg_baseline_latency_ms > 0;
+  const latencySavedPerReq = Math.max(0, benefits.avg_baseline_latency_ms - benefits.avg_served_latency_ms);
   const totalRequests = stats.total_cache_hits + stats.total_cache_misses;
 
   return (
@@ -162,6 +179,181 @@ export function OverviewPage({
         title="Control Plane Overview"
         subtitle="Real-time proxy cache performance, shadow validation telemetry, and live canary circuit-breaker guardrails."
       />
+
+      {/* Cache Impact & Benefits */}
+      <section className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/75 via-white to-sky-50/65 p-5 shadow-sm shadow-emerald-900/5 dark:border-emerald-500/25 dark:from-emerald-950/25 dark:via-surface-900/95 dark:to-sky-950/25 dark:shadow-lg dark:shadow-black/20">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-100/80 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <TrendingDown className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Cache Impact &amp; Benefits
+              </h2>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Measured upstream traffic eliminated, wait time saved, and payload volume offloaded across active rules
+              </p>
+            </div>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              benefits.upstream_requests_avoided > 0
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                benefits.upstream_requests_avoided > 0 ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-slate-400 dark:bg-slate-500'
+              }`}
+            />
+            {benefits.upstream_requests_avoided > 0 ? 'Active Offload' : 'Awaiting Hits'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          {/* 1. Upstream Traffic Reduced */}
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Upstream Traffic Reduced</span>
+              <span
+                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  benefits.traffic_reduction_pct > 0
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                -{benefits.traffic_reduction_pct.toFixed(1)}%
+              </span>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-bold tracking-tight text-emerald-700 dark:text-emerald-300">
+                {formatNumber(benefits.upstream_requests_avoided)}
+              </span>
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">calls avoided</span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              of <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{formatNumber(benefits.total_requests_observed)}</span> total requests observed
+            </p>
+          </div>
+
+          {/* 2. Total Time Saved */}
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Total Time Saved</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-600 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
+                <Clock className="h-3.5 w-3.5" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                {formatTimeSaved(benefits.total_time_saved_ms)}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Wait time eliminated ·{' '}
+              <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                -{benefits.latency_reduction_pct.toFixed(1)}%
+              </span>{' '}
+              latency
+            </p>
+          </div>
+
+          {/* 3. Avg Latency (Before -> After) */}
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Avg Latency (Before → After)</span>
+              {hasBaselineLatency && benefits.latency_reduction_pct > 0 ? (
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  -{benefits.latency_reduction_pct.toFixed(1)}%
+                </span>
+              ) : (
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-400">
+                  <Timer className="h-3.5 w-3.5" />
+                </div>
+              )}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-lg font-bold tracking-tight">
+              {hasBaselineLatency ? (
+                <>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {formatLatency(benefits.avg_baseline_latency_ms)}
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-emerald-600 dark:text-emerald-300">
+                    {formatLatency(benefits.avg_served_latency_ms)}
+                  </span>
+                </>
+              ) : (
+                <span className="text-slate-400 dark:text-slate-500">— → —</span>
+              )}
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {hasBaselineLatency
+                ? `Baseline upstream vs served (${formatLatency(latencySavedPerReq)} faster/req)`
+                : 'Baseline upstream vs served on cached routes'}
+            </p>
+          </div>
+
+          {/* 4. Upstream Bandwidth Saved */}
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Upstream Bandwidth Saved</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-400">
+                <HardDriveDownload className="h-3.5 w-3.5" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-bold tracking-tight text-cyan-700 dark:text-cyan-300">
+                {formatBytes(benefits.bandwidth_saved_bytes)}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Payload volume offloaded from upstream APIs
+            </p>
+          </div>
+        </div>
+
+        {/* Untapped Cache Potential Callout */}
+        {benefits.potential_suggestions_count > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200/90 bg-sky-50/90 px-4 py-3 dark:border-sky-500/30 dark:bg-sky-950/35">
+            <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-sky-600 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
+                <Sparkles className="h-3.5 w-3.5" />
+              </div>
+              <div className="text-xs text-slate-700 dark:text-slate-200">
+                <span className="mr-2 inline-flex rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
+                  Untapped Cache Potential
+                </span>
+                <span>
+                  Promoting{' '}
+                  <strong className="font-mono text-slate-900 dark:text-white">
+                    {benefits.potential_suggestions_count}
+                  </strong>{' '}
+                  pending/shadow {benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'} could eliminate an extra{' '}
+                  <strong className="font-mono text-sky-700 dark:text-sky-300">
+                    ~{benefits.potential_saved_req_per_min.toFixed(1)} req/min
+                  </strong>{' '}
+                  and save{' '}
+                  <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                    ~{formatTimeSaved(benefits.potential_time_saved_ms_per_min)}/min
+                  </strong>{' '}
+                  of traffic time.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('suggestions')}
+              className="btn-primary shrink-0 !py-1.5 text-[11px]"
+            >
+              Review Suggestions
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

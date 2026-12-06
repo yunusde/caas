@@ -71,7 +71,7 @@ Server-Sent Events (`text/event-stream`) stream notifying connected proxies imme
 
 ### `GET /api/v1/overview`
 - **Response** (`200 OK`): `OverviewStats`
-  - `connected_proxies`, `services_count`, `discovered_endpoints`, `pending_suggestions`, `shadow_rules_count`, `live_rules_count`, `overall_hit_rate` (`0..1`), `total_cache_hits`, `total_cache_misses`, `avg_shadow_accuracy` (`0..1`), `estimated_saved_req_per_min`, `recent_breaker_events` (`CircuitBreakerEvent[]`).
+  - `connected_proxies`, `services_count`, `discovered_endpoints`, `pending_suggestions`, `shadow_rules_count`, `live_rules_count`, `overall_hit_rate` (`0..1`), `total_cache_hits`, `total_cache_misses`, `avg_shadow_accuracy` (`0..1`), `estimated_saved_req_per_min`, `benefits` (`CacheBenefits`: `upstream_requests_avoided`, `total_requests_observed`, `traffic_reduction_pct`, `total_time_saved_ms`, `avg_baseline_latency_ms`, `avg_served_latency_ms`, `latency_reduction_pct`, `bandwidth_saved_bytes`, `potential_saved_req_per_min`, `potential_time_saved_ms_per_min`, `potential_suggestions_count`), `recent_breaker_events` (`CircuitBreakerEvent[]`).
 
 ### `GET /api/v1/services`
 - **Response** (`200 OK`): `ListServicesResponse` `{ "services": ServiceRoute[] }`

@@ -259,3 +259,134 @@ func TestRebindPostgres(t *testing.T) {
 		t.Fatalf("rebindPostgres mismatch:\ngot:  %s\nwant: %s", got, want)
 	}
 }
+
+func TestSQLiteRuleStatsBenefitsAndMigration(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "migration.db")
+
+	// 1. Seed a legacy rule_stats table WITHOUT hit_latency_ms, miss_latency_ms, bytes_saved.
+	st, err := NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewSQLiteStore failed: %v", err)
+	}
+	legacyDDL := `
+		CREATE TABLE rule_stats (
+			rule_id TEXT PRIMARY KEY,
+			shadow_match BIGINT NOT NULL DEFAULT 0,
+			shadow_mismatch BIGINT NOT NULL DEFAULT 0,
+			canary_match BIGINT NOT NULL DEFAULT 0,
+			canary_mismatch BIGINT NOT NULL DEFAULT 0,
+			canary_error BIGINT NOT NULL DEFAULT 0,
+			hit_l1 BIGINT NOT NULL DEFAULT 0,
+			hit_l2 BIGINT NOT NULL DEFAULT 0,
+			miss BIGINT NOT NULL DEFAULT 0,
+			stale BIGINT NOT NULL DEFAULT 0,
+			total_latency_ms BIGINT NOT NULL DEFAULT 0,
+			request_count BIGINT NOT NULL DEFAULT 0,
+			updated_at TEXT NOT NULL
+		)
+	`
+	if _, err := st.db.ExecContext(ctx, legacyDDL); err != nil {
+		t.Fatalf("create legacy rule_stats failed: %v", err)
+	}
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := st.db.ExecContext(ctx, `
+		INSERT INTO rule_stats (rule_id, hit_l1, hit_l2, miss, stale, total_latency_ms, request_count, updated_at)
+		VALUES ('rule_legacy', 40, 5, 10, 5, 600, 60, ?)
+	`, nowStr); err != nil {
+		t.Fatalf("insert legacy row failed: %v", err)
+	}
+
+	// 2. Run Init twice to verify safe, idempotent migration without data loss.
+	if err := st.Init(ctx); err != nil {
+		t.Fatalf("first Init migration failed: %v", err)
+	}
+	if err := st.Init(ctx); err != nil {
+		t.Fatalf("second Init (idempotent) failed: %v", err)
+	}
+
+	legacyStats, err := st.GetRuleStats(ctx, "rule_legacy")
+	if err != nil {
+		t.Fatalf("GetRuleStats(rule_legacy) failed: %v", err)
+	}
+	if legacyStats.HitL1 != 40 || legacyStats.HitL2 != 5 || legacyStats.Stale != 5 || legacyStats.Miss != 10 {
+		t.Fatalf("legacy counters lost during migration: %+v", legacyStats)
+	}
+	if legacyStats.RequestsSaved != 50 || legacyStats.AvgHitLatencyMS != 0 || legacyStats.AvgMissLatencyMS != 0 || legacyStats.BytesSaved != 0 {
+		t.Fatalf("unexpected migrated legacy derived stats: %+v", legacyStats)
+	}
+
+	// 3. Accumulate new deltas with hit_latency_ms, miss_latency_ms, and bytes_saved.
+	_, err = st.ApplyRuleTelemetryDelta(ctx, schemas.RuleTelemetryDelta{
+		RuleID:         "rule_new",
+		HitL1:          70,
+		HitL2:          20,
+		Stale:          10,
+		Miss:           25,
+		TotalLatencyMS: 3200,
+		HitLatencyMS:   200,
+		MissLatencyMS:  3000,
+		BytesSaved:     500000,
+		RequestCount:   125,
+	})
+	if err != nil {
+		t.Fatalf("first ApplyRuleTelemetryDelta failed: %v", err)
+	}
+	acc, err := st.ApplyRuleTelemetryDelta(ctx, schemas.RuleTelemetryDelta{
+		RuleID:         "rule_new",
+		HitL1:          100,
+		Miss:           25,
+		TotalLatencyMS: 3700,
+		HitLatencyMS:   200,
+		MissLatencyMS:  3500,
+		BytesSaved:     500000,
+		RequestCount:   125,
+	})
+	if err != nil {
+		t.Fatalf("second ApplyRuleTelemetryDelta failed: %v", err)
+	}
+	if acc.RequestsSaved != 200 {
+		t.Fatalf("expected RequestsSaved=200, got %d", acc.RequestsSaved)
+	}
+	if acc.AvgHitLatencyMS != 2.0 {
+		t.Fatalf("expected AvgHitLatencyMS=2.0, got %v", acc.AvgHitLatencyMS)
+	}
+	if acc.AvgMissLatencyMS != 130.0 {
+		t.Fatalf("expected AvgMissLatencyMS=130.0, got %v", acc.AvgMissLatencyMS)
+	}
+	if acc.BytesSaved != 1000000 {
+		t.Fatalf("expected BytesSaved=1000000, got %d", acc.BytesSaved)
+	}
+
+	allStats, err := st.ListRuleStats(ctx)
+	if err != nil {
+		t.Fatalf("ListRuleStats failed: %v", err)
+	}
+	if len(allStats) != 2 {
+		t.Fatalf("expected 2 rule_stats rows, got %d", len(allStats))
+	}
+	listed := allStats["rule_new"]
+	if listed.RequestsSaved != 200 || listed.AvgHitLatencyMS != 2.0 || listed.AvgMissLatencyMS != 130.0 || listed.BytesSaved != 1000000 {
+		t.Fatalf("ListRuleStats mismatch for rule_new: %+v", listed)
+	}
+
+	// 4. Close and reopen to verify persistence of new columns.
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	st2, err := NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("reopen failed: %v", err)
+	}
+	defer st2.Close()
+	if err := st2.Init(ctx); err != nil {
+		t.Fatalf("reopen Init failed: %v", err)
+	}
+	reopened, err := st2.GetRuleStats(ctx, "rule_new")
+	if err != nil {
+		t.Fatalf("reopened GetRuleStats failed: %v", err)
+	}
+	if reopened.RequestsSaved != 200 || reopened.AvgHitLatencyMS != 2.0 || reopened.AvgMissLatencyMS != 130.0 || reopened.BytesSaved != 1000000 {
+		t.Fatalf("reopened stats mismatch: %+v", reopened)
+	}
+}

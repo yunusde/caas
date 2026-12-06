@@ -195,6 +195,9 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			miss BIGINT NOT NULL DEFAULT 0,
 			stale BIGINT NOT NULL DEFAULT 0,
 			total_latency_ms BIGINT NOT NULL DEFAULT 0,
+			hit_latency_ms BIGINT NOT NULL DEFAULT 0,
+			miss_latency_ms BIGINT NOT NULL DEFAULT 0,
+			bytes_saved BIGINT NOT NULL DEFAULT 0,
 			request_count BIGINT NOT NULL DEFAULT 0,
 			updated_at TEXT NOT NULL
 		)`,
@@ -270,6 +273,10 @@ func (s *SQLStore) Init(ctx context.Context) error {
 		}
 	}
 
+	if err := s.migrateRuleStatsColumns(ctx); err != nil {
+		return err
+	}
+
 	// Seed monotonic ruleset_version if not present.
 	seedQ := s.rebind(`INSERT INTO caas_meta (key, int_val) VALUES (?, 0) ON CONFLICT(key) DO NOTHING`)
 	if _, err := s.db.ExecContext(ctx, seedQ, "ruleset_version"); err != nil {
@@ -277,6 +284,34 @@ func (s *SQLStore) Init(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// migrateRuleStatsColumns safely adds newer benefit-tracking columns to pre-existing rule_stats tables.
+func (s *SQLStore) migrateRuleStatsColumns(ctx context.Context) error {
+	cols := []string{"hit_latency_ms", "miss_latency_ms", "bytes_saved"}
+	for _, col := range cols {
+		var stmt string
+		if s.dialect == dialectPostgres {
+			stmt = fmt.Sprintf("ALTER TABLE rule_stats ADD COLUMN IF NOT EXISTS %s BIGINT NOT NULL DEFAULT 0", col)
+		} else {
+			stmt = fmt.Sprintf("ALTER TABLE rule_stats ADD COLUMN %s BIGINT NOT NULL DEFAULT 0", col)
+		}
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			if s.dialect == dialectSQLite && isDuplicateColumnErr(err) {
+				continue
+			}
+			return fmt.Errorf("migrate rule_stats add column %s: %w", col, err)
+		}
+	}
+	return nil
+}
+
+func isDuplicateColumnErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate column")
 }
 
 // --- Ruleset Version ---
@@ -622,8 +657,9 @@ func (s *SQLStore) ApplyRuleTelemetryDelta(ctx context.Context, d schemas.RuleTe
 	q := s.rebind(`
 		INSERT INTO rule_stats (
 			rule_id, shadow_match, shadow_mismatch, canary_match, canary_mismatch,
-			canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms, request_count, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms,
+			hit_latency_ms, miss_latency_ms, bytes_saved, request_count, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(rule_id) DO UPDATE SET
 			shadow_match = rule_stats.shadow_match + excluded.shadow_match,
 			shadow_mismatch = rule_stats.shadow_mismatch + excluded.shadow_mismatch,
@@ -635,12 +671,16 @@ func (s *SQLStore) ApplyRuleTelemetryDelta(ctx context.Context, d schemas.RuleTe
 			miss = rule_stats.miss + excluded.miss,
 			stale = rule_stats.stale + excluded.stale,
 			total_latency_ms = rule_stats.total_latency_ms + excluded.total_latency_ms,
+			hit_latency_ms = rule_stats.hit_latency_ms + excluded.hit_latency_ms,
+			miss_latency_ms = rule_stats.miss_latency_ms + excluded.miss_latency_ms,
+			bytes_saved = rule_stats.bytes_saved + excluded.bytes_saved,
 			request_count = rule_stats.request_count + excluded.request_count,
 			updated_at = excluded.updated_at
 	`)
 	_, err := s.db.ExecContext(ctx, q,
 		d.RuleID, d.ShadowMatch, d.ShadowMismatch, d.CanaryMatch, d.CanaryMismatch,
-		d.CanaryError, d.HitL1, d.HitL2, d.Miss, d.Stale, d.TotalLatencyMS, d.RequestCount,
+		d.CanaryError, d.HitL1, d.HitL2, d.Miss, d.Stale, d.TotalLatencyMS,
+		d.HitLatencyMS, d.MissLatencyMS, d.BytesSaved, d.RequestCount,
 		formatTime(now),
 	)
 	if err != nil {
@@ -659,7 +699,8 @@ func (s *SQLStore) GetRuleStats(ctx context.Context, ruleID string) (*schemas.Ru
 func (s *SQLStore) getRuleStatsUnlocked(ctx context.Context, ruleID string) (*schemas.RuleRuntimeStats, error) {
 	q := s.rebind(`
 		SELECT rule_id, shadow_match, shadow_mismatch, canary_match, canary_mismatch,
-		       canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms, request_count, updated_at
+		       canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms,
+		       hit_latency_ms, miss_latency_ms, bytes_saved, request_count, updated_at
 		FROM rule_stats WHERE rule_id = ?
 	`)
 	st, err := scanRuleStats(s.db.QueryRowContext(ctx, q, ruleID))
@@ -678,7 +719,8 @@ func (s *SQLStore) ListRuleStats(ctx context.Context) (map[string]schemas.RuleRu
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT rule_id, shadow_match, shadow_mismatch, canary_match, canary_mismatch,
-		       canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms, request_count, updated_at
+		       canary_error, hit_l1, hit_l2, miss, stale, total_latency_ms,
+		       hit_latency_ms, miss_latency_ms, bytes_saved, request_count, updated_at
 		FROM rule_stats
 	`)
 	if err != nil {
@@ -699,11 +741,12 @@ func (s *SQLStore) ListRuleStats(ctx context.Context) (map[string]schemas.RuleRu
 
 func scanRuleStats(sc rowScanner) (schemas.RuleRuntimeStats, error) {
 	var st schemas.RuleRuntimeStats
-	var totalLatencyMS, reqCount int64
+	var totalLatencyMS, hitLatencyMS, missLatencyMS, reqCount int64
 	var updatedAt string
 	err := sc.Scan(
 		&st.RuleID, &st.ShadowMatch, &st.ShadowMismatch, &st.CanaryMatch, &st.CanaryMismatch,
-		&st.CanaryError, &st.HitL1, &st.HitL2, &st.Miss, &st.Stale, &totalLatencyMS, &reqCount, &updatedAt,
+		&st.CanaryError, &st.HitL1, &st.HitL2, &st.Miss, &st.Stale, &totalLatencyMS,
+		&hitLatencyMS, &missLatencyMS, &st.BytesSaved, &reqCount, &updatedAt,
 	)
 	if err != nil {
 		return st, err
@@ -716,11 +759,19 @@ func scanRuleStats(sc rowScanner) (schemas.RuleRuntimeStats, error) {
 		st.CanaryDrift = float64(st.CanaryMismatch) / float64(canaryTotal)
 	}
 	hits := st.HitL1 + st.HitL2
-	if cacheTotal := hits + st.Miss + st.Stale; cacheTotal > 0 {
+	requestsSaved := hits + st.Stale
+	st.RequestsSaved = requestsSaved
+	if cacheTotal := requestsSaved + st.Miss; cacheTotal > 0 {
 		st.HitRate = float64(hits) / float64(cacheTotal)
 	}
 	if reqCount > 0 {
 		st.AvgLatencyMS = float64(totalLatencyMS) / float64(reqCount)
+	}
+	if requestsSaved > 0 {
+		st.AvgHitLatencyMS = float64(hitLatencyMS) / float64(requestsSaved)
+	}
+	if st.Miss > 0 {
+		st.AvgMissLatencyMS = float64(missLatencyMS) / float64(st.Miss)
 	}
 	return st, nil
 }
