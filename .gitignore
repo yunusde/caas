@@ -9,6 +9,7 @@ caas-cp-bin
 demo-upstream-bin
 
 # Local data & backups
+.local-run/
 *.db
 *.db-shm
 *.db-wal
