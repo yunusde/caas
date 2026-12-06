@@ -13,11 +13,13 @@ interface RuleEditorModalProps {
   onSaved: (saved: RuleWithStats) => void;
 }
 
+const EMPTY_SERVICES: string[] = [];
+
 export function RuleEditorModal({
   open,
   mode,
   initialRule,
-  availableServices = [],
+  availableServices = EMPTY_SERVICES,
   onClose,
   onSaved,
 }: RuleEditorModalProps) {
@@ -29,13 +31,15 @@ export function RuleEditorModal({
   const [pathPattern, setPathPattern] = useState('/catalog/config');
   const [routeTemplate, setRouteTemplate] = useState('');
   const [phase, setPhase] = useState<RulePhase>('shadow');
-  const [ttlSeconds, setTtlSeconds] = useState(30);
+  const [ttlSeconds, setTtlSeconds] = useState('30');
   const [enableSWR, setEnableSWR] = useState(true);
-  const [refreshIntervalSeconds, setRefreshIntervalSeconds] = useState(24);
-  const [staleIfErrorSeconds, setStaleIfErrorSeconds] = useState(60);
-  const [canarySamplePct, setCanarySamplePct] = useState(5);
-  const [maxDriftPct, setMaxDriftPct] = useState(5);
+  const [refreshIntervalSeconds, setRefreshIntervalSeconds] = useState('24');
+  const [staleIfErrorSeconds, setStaleIfErrorSeconds] = useState('60');
+  const [canarySamplePct, setCanarySamplePct] = useState('5');
+  const [maxDriftPct, setMaxDriftPct] = useState('5');
   const [cacheKeyHeadersRaw, setCacheKeyHeadersRaw] = useState('');
+
+  const initialRuleId = initialRule?.rule_id ?? null;
 
   useEffect(() => {
     if (!open) return;
@@ -45,14 +49,14 @@ export function RuleEditorModal({
       setPathPattern(initialRule.path_pattern);
       setRouteTemplate(initialRule.route_template);
       setPhase(initialRule.phase);
-      setTtlSeconds(initialRule.ttl_seconds);
+      setTtlSeconds(String(initialRule.ttl_seconds));
       setEnableSWR(initialRule.enable_background_refresh);
       setRefreshIntervalSeconds(
-        initialRule.refresh_interval_seconds || Math.max(1, Math.floor(initialRule.ttl_seconds * 0.8)),
+        String(initialRule.refresh_interval_seconds || Math.max(1, Math.floor(initialRule.ttl_seconds * 0.8))),
       );
-      setStaleIfErrorSeconds(initialRule.stale_if_error_seconds ?? 60);
-      setCanarySamplePct(Number(((initialRule.canary_sample_rate ?? 0.05) * 100).toFixed(1)));
-      setMaxDriftPct(Number(((initialRule.max_drift_rate ?? 0.05) * 100).toFixed(1)));
+      setStaleIfErrorSeconds(String(initialRule.stale_if_error_seconds ?? 60));
+      setCanarySamplePct(String(Number(((initialRule.canary_sample_rate ?? 0.05) * 100).toFixed(1))));
+      setMaxDriftPct(String(Number(((initialRule.max_drift_rate ?? 0.05) * 100).toFixed(1))));
       setCacheKeyHeadersRaw((initialRule.cache_key_headers ?? []).join(', '));
     } else {
       setServiceId(availableServices[0] ?? 'catalog-api');
@@ -60,15 +64,18 @@ export function RuleEditorModal({
       setPathPattern('');
       setRouteTemplate('');
       setPhase('shadow');
-      setTtlSeconds(30);
+      setTtlSeconds('30');
       setEnableSWR(true);
-      setRefreshIntervalSeconds(24);
-      setStaleIfErrorSeconds(60);
-      setCanarySamplePct(5);
-      setMaxDriftPct(5);
+      setRefreshIntervalSeconds('24');
+      setStaleIfErrorSeconds('60');
+      setCanarySamplePct('5');
+      setMaxDriftPct('5');
       setCacheKeyHeadersRaw('');
     }
-  }, [open, mode, initialRule, availableServices]);
+    // Intentionally initialize form state only when the modal opens or switches target rule/mode,
+    // not when background polling refreshes props like availableServices or initialRule references.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, initialRuleId]);
 
   if (!open) return null;
 
@@ -248,10 +255,11 @@ export function RuleEditorModal({
                 max={86400}
                 value={ttlSeconds}
                 onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setTtlSeconds(next);
-                  if (enableSWR && next > 0) {
-                    setRefreshIntervalSeconds(Math.max(1, Math.floor(next * 0.8)));
+                  const raw = e.target.value;
+                  setTtlSeconds(raw);
+                  const next = Number(raw);
+                  if (enableSWR && raw !== '' && Number.isFinite(next) && next > 0) {
+                    setRefreshIntervalSeconds(String(Math.max(1, Math.floor(next * 0.8))));
                   }
                 }}
                 className="input-field w-full font-mono"
@@ -264,7 +272,7 @@ export function RuleEditorModal({
                 min={0}
                 max={86400}
                 value={staleIfErrorSeconds}
-                onChange={(e) => setStaleIfErrorSeconds(Number(e.target.value))}
+                onChange={(e) => setStaleIfErrorSeconds(e.target.value)}
                 className="input-field w-full font-mono"
               />
             </div>
@@ -298,9 +306,9 @@ export function RuleEditorModal({
                 <input
                   type="number"
                   min={1}
-                  max={ttlSeconds}
+                  max={Number(ttlSeconds) > 0 ? Number(ttlSeconds) : 86400}
                   value={refreshIntervalSeconds}
-                  onChange={(e) => setRefreshIntervalSeconds(Number(e.target.value))}
+                  onChange={(e) => setRefreshIntervalSeconds(e.target.value)}
                   className="input-field w-24 font-mono"
                 />
                 <span className="text-[11px] text-slate-500">Recommended ~80% of TTL</span>
@@ -317,7 +325,7 @@ export function RuleEditorModal({
                 min={0}
                 max={100}
                 value={canarySamplePct}
-                onChange={(e) => setCanarySamplePct(Number(e.target.value))}
+                onChange={(e) => setCanarySamplePct(e.target.value)}
                 className="input-field w-full font-mono"
               />
             </div>
@@ -329,7 +337,7 @@ export function RuleEditorModal({
                 min={0.5}
                 max={100}
                 value={maxDriftPct}
-                onChange={(e) => setMaxDriftPct(Number(e.target.value))}
+                onChange={(e) => setMaxDriftPct(e.target.value)}
                 className="input-field w-full font-mono"
               />
             </div>
