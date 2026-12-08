@@ -1,0 +1,52 @@
+caas-ui/src/App.tsx
+  h_b1da08519317bf 1,21,25,30,38-42,54-56,80,87-97,171-640,687,860,862-877,885-886,890,980-996,1012-1026,1041
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 44-45,121-122,133-135,269-271,280-281,299-300
+caas-ui/src/components/Badges.tsx
+  h_b1da08519317bf 128
+caas-ui/src/components/EmergencyPauseModal.tsx
+  h_b1da08519317bf 71-72,79,97,120,170
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 58,90,289,358-374,859-864,885,897,987-991
+caas-ui/src/components/LiveTrafficFlowCard.tsx
+  h_b1da08519317bf 1-933
+caas-ui/src/components/NotificationCenter.tsx
+  h_b1da08519317bf 1-430
+caas-ui/src/components/RollbackModal.tsx
+  h_b1da08519317bf 35,38,97-98
+caas-ui/src/components/RuleEditorModal.tsx
+  h_b1da08519317bf 41-42,63-64,78-79,101-104,121-122,143-144,206-210,259,366,374-415
+caas-ui/src/context/ToastContext.tsx
+  h_b1da08519317bf 2,4-15,22,26,41,43-49,67-78,87,94-105
+caas-ui/src/pages/EndpointsPage.tsx
+  h_b1da08519317bf 13,26,221-234
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 218,220,253,359,362,584-590
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 54,224
+caas-ui/src/pages/ProxiesPage.tsx
+  h_b1da08519317bf 160,306,537
+caas-ui/src/pages/RulesetHistoryPage.tsx
+  h_b1da08519317bf 82,113-114
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 11-12,19,25-29,33,42,51-53,68-80,90-97,106,159,201-210,213-347,360-364,384-388,445,467,590-607,635-637
+caas-ui/src/pages/SuggestionsPage.tsx
+  h_b1da08519317bf 46-48,108-110,133-141,148-150,378-397,469-505
+caas-ui/src/pages/TrafficFlowPage.tsx
+  h_b1da08519317bf 1-80
+caas-ui/src/utils/format.ts
+  h_b1da08519317bf 145-146,155-156,161
+caas-ui/src/utils/shadowReadiness.ts
+  h_b1da08519317bf 1-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5976ccc9704844e3b9ed5015d71c116b94ff8a29",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
