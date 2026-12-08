@@ -1,0 +1,24 @@
+Makefile
+  h_b1da08519317bf 62,94,132,149
+caas-proxy/router/router.go
+  h_b1da08519317bf 226-233,237-238
+caas-proxy/router/router_test.go
+  h_b1da08519317bf 228-251
+deploy/docker-compose.full.yml
+  h_b1da08519317bf 16-22
+deploy/docker-compose.observability.yml
+  h_b1da08519317bf 2-8
+deploy/docker-compose.yml
+  h_b1da08519317bf 16-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1278b50d9fbbf8d07fb3484cc1c324afced53869",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
