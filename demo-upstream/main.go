@@ -95,6 +95,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /catalog/rates", s.handleCatalogRates)
 	s.mux.HandleFunc("GET /catalog/products/{id}", s.handleCatalogProduct)
 	s.mux.HandleFunc("GET /catalog/featured", s.handleCatalogFeatured)
+	s.mux.HandleFunc("POST /catalog/featured/query", s.handleCatalogFeaturedQuery)
+	s.mux.HandleFunc("POST /catalog/search", s.handleCatalogSearch)
 	s.mux.HandleFunc("GET /users/me", s.handleUsersMe)
 	s.mux.HandleFunc("GET /live/ticker", s.handleLiveTicker)
 	s.mux.HandleFunc("GET /auth/session", s.handleAuthSession)
@@ -256,6 +258,188 @@ func (s *Server) handleCatalogFeatured(w http.ResponseWriter, r *http.Request) {
 			{"id": 15, "sku": "CAAS-0015", "name": "Quantum Proxy 15", "highlight": "Best Value"},
 			{"id": 24, "sku": "CAAS-0024", "name": "Cloud Collector 24", "highlight": "New Release"},
 		},
+	})
+}
+
+type featuredQueryRequest struct {
+	// Effective fields that determine the response payload.
+	Category string `json:"category"`
+	Region   string `json:"region"`
+	Limit    int    `json:"limit"`
+
+	// Non-effective metadata fields accepted in the JSON body but ignored in the response.
+	RequestID       string `json:"request_id,omitempty"`
+	ClientTimestamp string `json:"client_timestamp,omitempty"`
+	TraceNote       string `json:"trace_note,omitempty"`
+}
+
+// Archetype 4b: Shared behind Auth via POST with JSON body (~130ms latency).
+// Only category, region, and limit affect the response; volatile fields like request_id,
+// client_timestamp, and trace_note are ignored.
+func (s *Server) handleCatalogFeaturedQuery(w http.ResponseWriter, r *http.Request) {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="caas-demo"`)
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"error": "missing Authorization header",
+		})
+		return
+	}
+
+	var req featuredQueryRequest
+	if r.Body != nil {
+		dec := json.NewDecoder(r.Body)
+		if err := dec.Decode(&req); err != nil && err.Error() != "EOF" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "invalid JSON request body",
+			})
+			return
+		}
+	}
+
+	if !s.simulateLatency(r.Context(), 130*time.Millisecond) {
+		return
+	}
+
+	category := strings.ToLower(strings.TrimSpace(req.Category))
+	if category == "" {
+		category = "all"
+	}
+	region := strings.ToLower(strings.TrimSpace(req.Region))
+	if region == "" {
+		region = "us-east"
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 4
+	}
+	if limit > 10 {
+		limit = 10
+	}
+
+	items := make([]map[string]any, 0, limit)
+	for _, p := range productCatalog {
+		if category != "all" && p.Category != category {
+			continue
+		}
+		items = append(items, map[string]any{
+			"id":       p.ID,
+			"sku":      p.SKU,
+			"name":     p.Name,
+			"category": p.Category,
+			"rating":   p.Rating,
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"campaign": "winter-edge-spotlight",
+		"region":   region,
+		"category": category,
+		"limit":    limit,
+		"curated":  true,
+		"shared":   true,
+		"items":    items,
+	})
+}
+
+type catalogSearchRequest struct {
+	Category string `json:"category"`
+	Limit    int    `json:"limit"`
+}
+
+// Archetype 4c: Public POST-for-read search with JSON body + header variance
+// (Accept-Language & X-Currency), stable for 60s windows, ~135ms latency.
+func (s *Server) handleCatalogSearch(w http.ResponseWriter, r *http.Request) {
+	var req catalogSearchRequest
+	if r.Body != nil {
+		dec := json.NewDecoder(r.Body)
+		if err := dec.Decode(&req); err != nil && err.Error() != "EOF" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "invalid JSON request body",
+			})
+			return
+		}
+	}
+
+	if !s.simulateLatency(r.Context(), 135*time.Millisecond) {
+		return
+	}
+
+	category := strings.ToLower(strings.TrimSpace(req.Category))
+	if category == "" {
+		category = "all"
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 5
+	}
+	if limit > 15 {
+		limit = 15
+	}
+
+	lang := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language")))
+	if lang == "" {
+		lang = "en"
+	}
+	currency := strings.ToUpper(strings.TrimSpace(r.Header.Get("X-Currency")))
+	if currency == "" {
+		currency = "USD"
+	}
+
+	rate := 1.0
+	switch currency {
+	case "EUR":
+		rate = 0.92
+	case "TRY":
+		rate = 34.50
+	default:
+		currency = "USD"
+	}
+
+	label := "Catalog Search Results"
+	switch {
+	case strings.HasPrefix(lang, "tr"):
+		label = "Katalog Arama Sonuclari"
+		lang = "tr"
+	case strings.HasPrefix(lang, "de"):
+		label = "Katalog-Suchergebnisse"
+		lang = "de"
+	default:
+		lang = "en"
+	}
+
+	bucket := s.now().UTC().Unix() / 60
+	items := make([]map[string]any, 0, limit)
+	for _, p := range productCatalog {
+		if category != "all" && p.Category != category {
+			continue
+		}
+		items = append(items, map[string]any{
+			"id":       p.ID,
+			"sku":      p.SKU,
+			"name":     p.Name,
+			"category": p.Category,
+			"price":    math.Round(p.BaseUSD*rate*100) / 100,
+			"currency": currency,
+			"rating":   p.Rating,
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+
+	w.Header().Set("Vary", "Accept-Language, X-Currency")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"title":     label,
+		"lang":      lang,
+		"currency":  currency,
+		"category":  category,
+		"limit":     limit,
+		"window_id": bucket,
+		"items":     items,
 	})
 }
 

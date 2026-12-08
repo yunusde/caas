@@ -18,6 +18,7 @@ import (
 	"caas-cp/config"
 	"caas-cp/metrics"
 	"caas-cp/store"
+	"caas-shared/keys"
 	"caas-shared/rules"
 	"caas-shared/schemas"
 )
@@ -556,6 +557,29 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 		return nil, fmt.Errorf("%w: %v", ErrValidation, err)
 	}
 
+	cacheKeyHeaders := sug.CacheKeyHeaders
+	if req.CacheKeyHeaders != nil {
+		cacheKeyHeaders = req.CacheKeyHeaders
+	}
+	if err := keys.ValidateCacheKeyHeaders(cacheKeyHeaders); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrValidation, err)
+	}
+	cacheKeyHeaders = keys.NormalizeHeaderList(cacheKeyHeaders)
+
+	includeBody := true
+	if sug.IncludeRequestBody != nil {
+		includeBody = *sug.IncludeRequestBody
+	}
+	if req.IncludeRequestBody != nil {
+		includeBody = *req.IncludeRequestBody
+	}
+
+	bodyFields := sug.CacheKeyBodyFields
+	if req.CacheKeyBodyFields != nil {
+		bodyFields = req.CacheKeyBodyFields
+	}
+	bodyFields = keys.NormalizeBodyFields(bodyFields)
+
 	now := time.Now().UTC()
 
 	// Reuse existing rule for this endpoint if one already exists.
@@ -570,8 +594,13 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 	var historyChanges []schemas.RulesetFieldChange
 	if existing != nil {
 		before := *existing
+		before.CacheKeyHeaders = append([]string(nil), existing.CacheKeyHeaders...)
+		before.CacheKeyBodyFields = append([]string(nil), existing.CacheKeyBodyFields...)
 		rule = *existing
 		rule.Version++
+		rule.CacheKeyHeaders = cacheKeyHeaders
+		rule.IncludeRequestBody = &includeBody
+		rule.CacheKeyBodyFields = bodyFields
 		rule.TTLSeconds = ttl
 		rule.EnableBackgroundRefresh = enableRefresh
 		rule.RefreshIntervalSeconds = refreshInterval
@@ -592,6 +621,9 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 			Method:                  sug.Method,
 			PathPattern:             sug.PathPattern,
 			RouteTemplate:           sug.RouteTemplate,
+			CacheKeyHeaders:         cacheKeyHeaders,
+			IncludeRequestBody:      &includeBody,
+			CacheKeyBodyFields:      bodyFields,
 			TTLSeconds:              ttl,
 			EnableBackgroundRefresh: enableRefresh,
 			RefreshIntervalSeconds:  refreshInterval,
@@ -708,6 +740,16 @@ func (m *Manager) CreateRule(ctx context.Context, req schemas.CreateRuleRequest)
 		return nil, fmt.Errorf("%w: stale_if_error_seconds cannot be negative", ErrValidation)
 	}
 
+	if err := keys.ValidateCacheKeyHeaders(req.CacheKeyHeaders); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrValidation, err)
+	}
+	cacheKeyHeaders := keys.NormalizeHeaderList(req.CacheKeyHeaders)
+	includeBody := true
+	if req.IncludeRequestBody != nil {
+		includeBody = *req.IncludeRequestBody
+	}
+	bodyFields := keys.NormalizeBodyFields(req.CacheKeyBodyFields)
+
 	refreshInterval := req.RefreshIntervalSeconds
 	if req.EnableBackgroundRefresh && refreshInterval <= 0 {
 		refreshInterval = defaultRefreshInterval(req.TTLSeconds)
@@ -721,7 +763,9 @@ func (m *Manager) CreateRule(ctx context.Context, req schemas.CreateRuleRequest)
 		Method:                  req.Method,
 		PathPattern:             req.PathPattern,
 		RouteTemplate:           req.RouteTemplate,
-		CacheKeyHeaders:         req.CacheKeyHeaders,
+		CacheKeyHeaders:         cacheKeyHeaders,
+		IncludeRequestBody:      &includeBody,
+		CacheKeyBodyFields:      bodyFields,
 		TTLSeconds:              req.TTLSeconds,
 		EnableBackgroundRefresh: req.EnableBackgroundRefresh,
 		RefreshIntervalSeconds:  refreshInterval,
@@ -771,6 +815,7 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 	}
 	before := *rule
 	before.CacheKeyHeaders = append([]string(nil), rule.CacheKeyHeaders...)
+	before.CacheKeyBodyFields = append([]string(nil), rule.CacheKeyBodyFields...)
 
 	if req.TTLSeconds != nil {
 		if *req.TTLSeconds <= 0 {
@@ -809,7 +854,17 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 		rule.MaxDriftRate = *req.MaxDriftRate
 	}
 	if req.CacheKeyHeaders != nil {
-		rule.CacheKeyHeaders = req.CacheKeyHeaders
+		if err := keys.ValidateCacheKeyHeaders(req.CacheKeyHeaders); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrValidation, err)
+		}
+		rule.CacheKeyHeaders = keys.NormalizeHeaderList(req.CacheKeyHeaders)
+	}
+	if req.IncludeRequestBody != nil {
+		v := *req.IncludeRequestBody
+		rule.IncludeRequestBody = &v
+	}
+	if req.CacheKeyBodyFields != nil {
+		rule.CacheKeyBodyFields = keys.NormalizeBodyFields(req.CacheKeyBodyFields)
 	}
 	if req.StatusReason != nil {
 		rule.StatusReason = strings.TrimSpace(*req.StatusReason)
@@ -1680,6 +1735,12 @@ func diffRules(before, after *schemas.CacheRule) []schemas.RulesetFieldChange {
 		if len(after.CacheKeyHeaders) > 0 {
 			changes = append(changes, schemas.RulesetFieldChange{Field: "cache_key_headers", To: strings.Join(after.CacheKeyHeaders, ", ")})
 		}
+		if !after.ShouldIncludeRequestBody() {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "include_request_body", To: "false"})
+		}
+		if len(after.CacheKeyBodyFields) > 0 {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "cache_key_body_fields", To: strings.Join(after.CacheKeyBodyFields, ", ")})
+		}
 		return changes
 	}
 
@@ -1741,6 +1802,28 @@ func diffRules(before, after *schemas.CacheRule) []schemas.RulesetFieldChange {
 			Field: "cache_key_headers",
 			From:  beforeHdrs,
 			To:    afterHdrs,
+		})
+	}
+	if before.ShouldIncludeRequestBody() != after.ShouldIncludeRequestBody() {
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "include_request_body",
+			From:  fmt.Sprintf("%t", before.ShouldIncludeRequestBody()),
+			To:    fmt.Sprintf("%t", after.ShouldIncludeRequestBody()),
+		})
+	}
+	beforeBodyFields := strings.Join(before.CacheKeyBodyFields, ", ")
+	afterBodyFields := strings.Join(after.CacheKeyBodyFields, ", ")
+	if beforeBodyFields != afterBodyFields {
+		if beforeBodyFields == "" {
+			beforeBodyFields = "full body"
+		}
+		if afterBodyFields == "" {
+			afterBodyFields = "full body"
+		}
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "cache_key_body_fields",
+			From:  beforeBodyFields,
+			To:    afterBodyFields,
 		})
 	}
 	if before.PurgeEpoch != after.PurgeEpoch {

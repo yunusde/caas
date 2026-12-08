@@ -43,10 +43,12 @@ type TrafficEvent struct {
 	HasAuthHeader    bool              `json:"has_auth_header"`
 	RequestHeaders   map[string]string `json:"request_headers,omitempty"`
 	RequestBody      string            `json:"request_body,omitempty"`
+	RequestBodyHash  string            `json:"request_body_hash,omitempty"`
 	ResponseStatus   int               `json:"response_status"`
 	ResponseHash     string            `json:"response_hash"`
 	ResponseSize     int               `json:"response_size_bytes"`
 	ResponseCacheCtl string            `json:"response_cache_control,omitempty"`
+	ResponseVary     string            `json:"response_vary,omitempty"`
 	HasSetCookie     bool              `json:"has_set_cookie"`
 	LatencyMS        int64             `json:"latency_ms"`
 	ProxyOverheadMS  float64           `json:"proxy_overhead_ms,omitempty"`
@@ -82,6 +84,8 @@ type CacheRule struct {
 	PathPattern             string    `json:"path_pattern" yaml:"path_pattern"`
 	RouteTemplate           string    `json:"route_template" yaml:"route_template"`
 	CacheKeyHeaders         []string  `json:"cache_key_headers,omitempty" yaml:"cache_key_headers,omitempty"`
+	IncludeRequestBody      *bool     `json:"include_request_body,omitempty" yaml:"include_request_body,omitempty"`
+	CacheKeyBodyFields      []string  `json:"cache_key_body_fields,omitempty" yaml:"cache_key_body_fields,omitempty"`
 	TTLSeconds              int       `json:"ttl_seconds" yaml:"ttl_seconds"`
 	EnableBackgroundRefresh bool      `json:"enable_background_refresh" yaml:"enable_background_refresh"`
 	RefreshIntervalSeconds  int       `json:"refresh_interval_seconds" yaml:"refresh_interval_seconds"`
@@ -93,6 +97,12 @@ type CacheRule struct {
 	StatusReason            string    `json:"status_reason,omitempty" yaml:"status_reason,omitempty"`
 	CreatedAt               time.Time `json:"created_at" yaml:"created_at"`
 	UpdatedAt               time.Time `json:"updated_at" yaml:"updated_at"`
+}
+
+// ShouldIncludeRequestBody reports whether the request body should be hashed into the cache key.
+// Defaults to true when unset (nil); empty request bodies have no effect on the cache key.
+func (r CacheRule) ShouldIncludeRequestBody() bool {
+	return r.IncludeRequestBody == nil || *r.IncludeRequestBody
 }
 
 // RuleTelemetryDelta aggregates shadow, canary, and cache-hit outcomes reported by proxies.
@@ -213,6 +223,8 @@ type EndpointProfile struct {
 	FirstSeen              time.Time `json:"first_seen"`
 	LastSeen               time.Time `json:"last_seen"`
 	SamplePaths            []string  `json:"sample_paths,omitempty"`
+	DetectedVaryHeaders    []string  `json:"detected_vary_headers,omitempty"`
+	HasRequestBody         bool      `json:"has_request_body,omitempty"`
 	BlockReason            string    `json:"block_reason,omitempty"`
 }
 
@@ -224,6 +236,9 @@ type Suggestion struct {
 	Method                    string    `json:"method"`
 	RouteTemplate             string    `json:"route_template"`
 	PathPattern               string    `json:"path_pattern"`
+	CacheKeyHeaders           []string  `json:"cache_key_headers,omitempty"`
+	IncludeRequestBody        *bool     `json:"include_request_body,omitempty"`
+	CacheKeyBodyFields        []string  `json:"cache_key_body_fields,omitempty"`
 	SuggestedTTLSeconds       int       `json:"suggested_ttl_seconds"`
 	EnableBackgroundRefresh   bool      `json:"enable_background_refresh"`
 	RefreshIntervalSeconds    int       `json:"refresh_interval_seconds"`

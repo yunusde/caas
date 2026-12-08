@@ -272,7 +272,7 @@ func TestAnalyzerSafetyGatesAndAutoShadow(t *testing.T) {
 		})
 	}
 
-	// 3. Non-GET method (POST) -> BLOCKED
+	// 3. Volatile POST endpoint (unique hash every request) -> BLOCKED as volatile
 	for i := 0; i < 20; i++ {
 		batch = append(batch, schemas.TrafficEvent{
 			ServiceID:      "orders-api",
@@ -280,7 +280,7 @@ func TestAnalyzerSafetyGatesAndAutoShadow(t *testing.T) {
 			Path:           "/orders/create",
 			Timestamp:      base.Add(time.Duration(i*2) * time.Second),
 			ResponseStatus: 200,
-			ResponseHash:   "hash-ok",
+			ResponseHash:   fmt.Sprintf("order-hash-%d", i),
 			LatencyMS:      100,
 		})
 	}
@@ -333,5 +333,154 @@ func TestAnalyzerSafetyGatesAndAutoShadow(t *testing.T) {
 	epVIP, _ := repo.GetEndpoint(ctx, EndpointID("catalog-api", "GET", "/catalog/vip"))
 	if epVIP == nil || epVIP.AuthSafety != schemas.AuthSafetyUnverified {
 		t.Fatalf("expected unverified_auth for /catalog/vip, got %+v", epVIP)
+	}
+}
+
+func TestAnalyzerPOSTWithBodyAndHeaderVariance(t *testing.T) {
+	ctx := context.Background()
+	eng, repo := newTestAnalyzer(t, func(cfg *config.AnalyzerConfig) {
+		cfg.MinRequests = 12
+		cfg.MinObservationSeconds = 10
+		cfg.MinDistinctAuth = 2
+		cfg.SafetyFactor = 0.7
+	})
+
+	base := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	bodies := []string{
+		`{"category":"compute","limit":10}`,
+		`{"category":"storage","limit":10}`,
+	}
+	langs := []string{"en", "tr"}
+
+	var batch []schemas.TrafficEvent
+	for i := 0; i < 24; i++ {
+		b := bodies[i%len(bodies)]
+		lang := langs[(i/len(bodies))%len(langs)]
+		// Response hash depends deterministically on (body, Accept-Language), not on X-Request-Id.
+		respHash := fmt.Sprintf("resp-%d-%s", i%len(bodies), lang)
+		batch = append(batch, schemas.TrafficEvent{
+			ServiceID:      "catalog-api",
+			Method:         "POST",
+			Path:           "/catalog/search",
+			Timestamp:      base.Add(time.Duration(i*2) * time.Second),
+			RequestBody:    b,
+			RequestHeaders: map[string]string{
+				"Accept-Language": lang,
+				"X-Request-Id":    fmt.Sprintf("req-%d", i),
+				"User-Agent":      "demo-client/1.0",
+			},
+			ResponseStatus: 200,
+			ResponseHash:   respHash,
+			LatencyMS:      135,
+		})
+	}
+
+	if _, err := eng.IngestBatch(ctx, batch, "http"); err != nil {
+		t.Fatal(err)
+	}
+
+	epID := EndpointID("catalog-api", "POST", "/catalog/search")
+	ep, err := repo.GetEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected POST /catalog/search endpoint profile: %v", err)
+	}
+	if !ep.HasRequestBody {
+		t.Fatalf("expected HasRequestBody=true on POST /catalog/search")
+	}
+	if len(ep.DetectedVaryHeaders) != 1 || ep.DetectedVaryHeaders[0] != "Accept-Language" {
+		t.Fatalf("expected DetectedVaryHeaders=[Accept-Language], got %+v", ep.DetectedVaryHeaders)
+	}
+
+	sug, err := repo.GetSuggestionByEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected suggestion for POST /catalog/search: %v", err)
+	}
+	if sug.Method != "POST" {
+		t.Fatalf("expected suggestion method POST, got %q", sug.Method)
+	}
+	if len(sug.CacheKeyHeaders) != 1 || sug.CacheKeyHeaders[0] != "Accept-Language" {
+		t.Fatalf("expected suggestion CacheKeyHeaders=[Accept-Language], got %+v", sug.CacheKeyHeaders)
+	}
+	if sug.IncludeRequestBody == nil || !*sug.IncludeRequestBody {
+		t.Fatalf("expected suggestion IncludeRequestBody=true")
+	}
+	if sug.SuggestedTTLSeconds < 5 {
+		t.Fatalf("expected positive SuggestedTTLSeconds, got %d", sug.SuggestedTTLSeconds)
+	}
+}
+
+func TestAnalyzerPOSTFeaturedQueryPartialBodyAuthSafety(t *testing.T) {
+	ctx := context.Background()
+	eng, repo := newTestAnalyzer(t, func(cfg *config.AnalyzerConfig) {
+		cfg.MinRequests = 12
+		cfg.MinObservationSeconds = 10
+		cfg.MinDistinctAuth = 2
+		cfg.SafetyFactor = 0.7
+	})
+
+	base := time.Date(2026, 12, 8, 1, 20, 0, 0, time.UTC)
+	users := []string{"fp-alice", "fp-bob", "fp-charlie", "fp-dave"}
+	categories := []string{"compute", "storage"}
+	regions := []string{"us-east", "eu-central"}
+
+	var batch []schemas.TrafficEvent
+	for i := 0; i < 32; i++ {
+		cat := categories[i%len(categories)]
+		reg := regions[(i/len(categories))%len(regions)]
+		lim := 3
+		user := users[(i+i/4)%len(users)]
+
+		var body string
+		if i%2 == 0 {
+			body = fmt.Sprintf(
+				`{"category":%q,"region":%q,"limit":%d,"request_id":"req-%d","client_timestamp":"2026-12-08T01:20:%02dZ","trace_note":"note-%d"}`,
+				cat, reg, lim, i, i%60, i,
+			)
+		} else {
+			body = fmt.Sprintf(
+				`{"limit":%d,"trace_note":"note-%d","region":%q,"request_id":"req-%d","category":%q,"client_timestamp":"2026-12-08T01:20:%02dZ"}`,
+				lim, i, reg, i, cat, i%60,
+			)
+		}
+
+		// Response depends ONLY on (category, region, limit) — shared across all users!
+		respHash := fmt.Sprintf("featured-%s-%s-%d", cat, reg, lim)
+		batch = append(batch, schemas.TrafficEvent{
+			ServiceID:       "catalog-api",
+			Method:          "POST",
+			Path:            "/catalog/featured/query",
+			Timestamp:       base.Add(time.Duration(i*2) * time.Second),
+			HasAuthHeader:   true,
+			AuthFingerprint: user,
+			RequestBody:     body,
+			ResponseStatus:  200,
+			ResponseHash:    respHash,
+			LatencyMS:       130,
+		})
+	}
+
+	if _, err := eng.IngestBatch(ctx, batch, "http"); err != nil {
+		t.Fatal(err)
+	}
+
+	epID := EndpointID("catalog-api", "POST", "/catalog/featured/query")
+	ep, err := repo.GetEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected endpoint profile: %v", err)
+	}
+	if ep.AuthSafety != schemas.AuthSafetySharedBehindAuth {
+		t.Fatalf("expected auth_safety=shared_behind_auth, got %q (note: %s, block: %s)", ep.AuthSafety, ep.AuthSafetyNote, ep.BlockReason)
+	}
+
+	sug, err := repo.GetSuggestionByEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected suggestion for POST /catalog/featured/query: %v", err)
+	}
+	wantFields := []string{"$.category", "$.limit", "$.region"}
+	if !equalStringSlices(sug.CacheKeyBodyFields, wantFields) {
+		t.Fatalf("expected CacheKeyBodyFields=%v, got %v", wantFields, sug.CacheKeyBodyFields)
+	}
+	if sug.SuggestedTTLSeconds < 5 {
+		t.Fatalf("expected positive SuggestedTTLSeconds, got %d", sug.SuggestedTTLSeconds)
 	}
 }

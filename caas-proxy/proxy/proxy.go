@@ -123,6 +123,7 @@ type upstreamResult struct {
 	bodyHash     string
 	hasSetCookie bool
 	cacheControl string
+	vary         string
 	latencyMS    int64
 	duration     time.Duration
 }
@@ -183,7 +184,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routeLabel = rule.PathPattern
 	}
 
-	cacheKey := keys.GenerateCacheKey(
+	cacheKey := keys.GenerateCacheKeyWithBody(
 		target.ServiceID,
 		rule.Version,
 		rule.PurgeEpoch,
@@ -192,6 +193,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.URL.Query(),
 		flattenHeaders(r.Header),
 		rule.CacheKeyHeaders,
+		reqBody,
+		rule.ShouldIncludeRequestBody(),
+		rule.CacheKeyBodyFields,
 	)
 
 	switch rule.Phase {
@@ -508,6 +512,7 @@ func (p *Proxy) callUpstream(
 		bodyHash:     hex.EncodeToString(sum[:]),
 		hasSetCookie: len(resp.Header.Values("Set-Cookie")) > 0,
 		cacheControl: strings.Join(resp.Header.Values("Cache-Control"), ", "),
+		vary:         strings.Join(resp.Header.Values("Vary"), ", "),
 		latencyMS:    latencyMS,
 		duration:     upDur,
 	}, nil
@@ -578,7 +583,9 @@ func (p *Proxy) emitEvent(
 
 	authFP, hasAuth := privacy.AuthFingerprint(p.authSalt, r.Header)
 	maskedBody := ""
+	reqBodyHash := ""
 	if len(reqBody) > 0 {
+		reqBodyHash = keys.HashRequestBody(reqBody, nil)
 		if m := privacy.MaskSensitiveJSON(reqBody, p.sensitiveFields); len(m) > 0 {
 			maskedBody = string(m)
 		}
@@ -596,10 +603,12 @@ func (p *Proxy) emitEvent(
 		HasAuthHeader:    hasAuth,
 		RequestHeaders:   privacy.SanitizeHeaders(r.Header),
 		RequestBody:      maskedBody,
+		RequestBodyHash:  reqBodyHash,
 		ResponseStatus:   upRes.status,
 		ResponseHash:     upRes.bodyHash,
 		ResponseSize:     len(upRes.body),
 		ResponseCacheCtl: upRes.cacheControl,
+		ResponseVary:     upRes.vary,
 		HasSetCookie:     upRes.hasSetCookie,
 		LatencyMS:        upRes.latencyMS,
 		ProxyOverheadMS:  proxyOverheadMS,

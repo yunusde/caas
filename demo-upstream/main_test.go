@@ -21,7 +21,16 @@ func hashBytes(b []byte) string {
 
 func doReq(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, nil)
+	return doReqWithBody(t, h, method, path, "", headers)
+}
+
+func doReqWithBody(t *testing.T, h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, reader)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -221,6 +230,118 @@ func TestCatalogFeaturedSharedBehindAuth(t *testing.T) {
 		} else if h != baseline {
 			t.Fatalf("expected shared payload across users; token %q differed", tok)
 		}
+	}
+}
+
+func TestCatalogFeaturedQueryPostPartialBodyEffect(t *testing.T) {
+	srv := NewServer(ServerConfig{DisableLatency: true})
+
+	// Missing Authorization -> 401.
+	unauth := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query", `{"category":"compute"}`, map[string]string{
+		"Content-Type": "application/json",
+	})
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without Authorization, got %d", unauth.Code)
+	}
+
+	// Invalid JSON -> 400.
+	badJSON := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query", `{not-json`, map[string]string{
+		"Authorization": "Bearer user-alice",
+		"Content-Type":  "application/json",
+	})
+	if badJSON.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid JSON, got %d", badJSON.Code)
+	}
+
+	// Same effective fields (category, region, limit) with different ignored fields and different users -> identical payload.
+	r1 := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query",
+		`{"category":"compute","region":"us-east","limit":3,"request_id":"req-1","client_timestamp":"2026-12-08T01:00:00Z","trace_note":"alpha"}`,
+		map[string]string{"Authorization": "Bearer user-alice", "Content-Type": "application/json"},
+	)
+	r2 := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query",
+		`{"limit":3,"region":"us-east","category":"compute","request_id":"req-999","client_timestamp":"2026-12-08T02:00:00Z","trace_note":"beta"}`,
+		map[string]string{"Authorization": "Bearer user-bob", "Content-Type": "application/json"},
+	)
+	if r1.Code != http.StatusOK || r2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d and %d", r1.Code, r2.Code)
+	}
+	if hashBytes(r1.Body.Bytes()) != hashBytes(r2.Body.Bytes()) {
+		t.Fatalf("expected identical payload when only ignored fields and user differ:\n%s\nvs\n%s", r1.Body.String(), r2.Body.String())
+	}
+
+	// Changing any effective field must change the response.
+	rDiffCat := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query",
+		`{"category":"storage","region":"us-east","limit":3,"request_id":"req-1"}`,
+		map[string]string{"Authorization": "Bearer user-alice", "Content-Type": "application/json"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffCat.Body.Bytes()) {
+		t.Fatalf("expected different payload when category changes")
+	}
+
+	rDiffRegion := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query",
+		`{"category":"compute","region":"eu-central","limit":3,"request_id":"req-1"}`,
+		map[string]string{"Authorization": "Bearer user-alice", "Content-Type": "application/json"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffRegion.Body.Bytes()) {
+		t.Fatalf("expected different payload when region changes")
+	}
+
+	rDiffLimit := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/featured/query",
+		`{"category":"compute","region":"us-east","limit":2,"request_id":"req-1"}`,
+		map[string]string{"Authorization": "Bearer user-alice", "Content-Type": "application/json"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffLimit.Body.Bytes()) {
+		t.Fatalf("expected different payload when limit changes")
+	}
+}
+
+func TestCatalogSearchPostBodyAndHeaderVariance(t *testing.T) {
+	fixed := time.Unix(1700000100, 0).UTC()
+	srv := NewServer(ServerConfig{
+		DisableLatency: true,
+		Now:            func() time.Time { return fixed },
+	})
+
+	r1 := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/search",
+		`{"category":"compute","limit":4}`,
+		map[string]string{"Content-Type": "application/json", "Accept-Language": "en", "X-Currency": "USD"},
+	)
+	r2 := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/search",
+		`{"limit":4,"category":"compute"}`,
+		map[string]string{"Content-Type": "application/json", "Accept-Language": "en", "X-Currency": "USD"},
+	)
+	if r1.Code != http.StatusOK || r2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d and %d", r1.Code, r2.Code)
+	}
+	if r1.Header().Get("Vary") != "Accept-Language, X-Currency" {
+		t.Fatalf("expected Vary header, got %q", r1.Header().Get("Vary"))
+	}
+	if hashBytes(r1.Body.Bytes()) != hashBytes(r2.Body.Bytes()) {
+		t.Fatalf("expected identical payload for equivalent POST search body + headers")
+	}
+
+	rDiffLang := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/search",
+		`{"category":"compute","limit":4}`,
+		map[string]string{"Content-Type": "application/json", "Accept-Language": "tr", "X-Currency": "USD"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffLang.Body.Bytes()) {
+		t.Fatalf("expected different payload when Accept-Language changes")
+	}
+
+	rDiffCur := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/search",
+		`{"category":"compute","limit":4}`,
+		map[string]string{"Content-Type": "application/json", "Accept-Language": "en", "X-Currency": "EUR"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffCur.Body.Bytes()) {
+		t.Fatalf("expected different payload when X-Currency changes")
+	}
+
+	rDiffCat := doReqWithBody(t, srv.Handler(), http.MethodPost, "/catalog/search",
+		`{"category":"storage","limit":4}`,
+		map[string]string{"Content-Type": "application/json", "Accept-Language": "en", "X-Currency": "USD"},
+	)
+	if hashBytes(r1.Body.Bytes()) == hashBytes(rDiffCat.Body.Bytes()) {
+		t.Fatalf("expected different payload when body category changes")
 	}
 }
 

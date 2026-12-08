@@ -24,6 +24,9 @@ type ShadowSuggestionRequest struct {
 	StaleIfErrorSeconds     *int     `json:"stale_if_error_seconds,omitempty"`
 	CanarySampleRate        *float64 `json:"canary_sample_rate,omitempty"`
 	MaxDriftRate            *float64 `json:"max_drift_rate,omitempty"`
+	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
+	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
 }
 
 // CreateRuleRequest creates a cache rule directly via REST API.
@@ -33,6 +36,8 @@ type CreateRuleRequest struct {
 	PathPattern             string   `json:"path_pattern"`
 	RouteTemplate           string   `json:"route_template,omitempty"`
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
+	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
 	TTLSeconds              int      `json:"ttl_seconds"`
 	EnableBackgroundRefresh bool     `json:"enable_background_refresh"`
 	RefreshIntervalSeconds  int      `json:"refresh_interval_seconds,omitempty"`
@@ -51,6 +56,8 @@ type UpdateRuleRequest struct {
 	CanarySampleRate        *float64 `json:"canary_sample_rate,omitempty"`
 	MaxDriftRate            *float64 `json:"max_drift_rate,omitempty"`
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
+	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
+	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
 	StatusReason            *string  `json:"status_reason,omitempty"`
 }
 

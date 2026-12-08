@@ -3,6 +3,8 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -812,5 +814,78 @@ func TestProxyLiveTelemetryHitMissLatencyAndBytesSaved(t *testing.T) {
 		staleDeltas[0].BytesSaved != int64(2*len(payload)) ||
 		staleDeltas[0].TotalLatencyMS != staleDeltas[0].HitLatencyMS || staleDeltas[0].RequestCount != 2 {
 		t.Fatalf("unexpected stale telemetry delta: %+v", staleDeltas)
+	}
+}
+
+func TestProxyPOSTBodyAndHeaderCaching(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		lang := r.Header.Get("Accept-Language")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Vary", "Accept-Language")
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"lang":%q,"echo":%q}`, lang, string(body))))
+	}))
+	defer upstream.Close()
+
+	rtr, _ := router.NewRouter("catalog", upstream.URL, nil)
+	matcher, _ := rules.NewMatcher(nil, []schemas.CacheRule{
+		{
+			RuleID:             "r-post-search",
+			Version:            1,
+			ServiceID:          "catalog",
+			Method:             "POST",
+			PathPattern:        "/catalog/search",
+			RouteTemplate:      "/catalog/search",
+			CacheKeyHeaders:    []string{"Accept-Language"},
+			CacheKeyBodyFields: []string{"$.category", "$.q"},
+			TTLSeconds:         60,
+			Phase:              schemas.PhaseLive,
+		},
+	})
+
+	p := NewProxy(Options{
+		ProxyID: "p-post",
+		Router:  rtr,
+		Cache:   cache.NewCache(16, nil),
+		Matcher: matcher,
+	})
+
+	doPost := func(lang, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/catalog/search", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Language", lang)
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. First request -> MISS
+	r1 := doPost("en", `{"request_id":"req-1","category":"compute","q":"edge"}`)
+	if r1.Header().Get("X-CaaS-Cache") != "MISS" {
+		t.Fatalf("expected MISS on first POST, got %q", r1.Header().Get("X-CaaS-Cache"))
+	}
+
+	// 2. Same semantic fields (different key order & different request_id) + same header -> HIT-L1
+	r2 := doPost("en", `{"q":"edge","request_id":"req-2","category":"compute"}`)
+	if r2.Header().Get("X-CaaS-Cache") != "HIT-L1" {
+		t.Fatalf("expected HIT-L1 on canonical-equivalent POST body, got %q", r2.Header().Get("X-CaaS-Cache"))
+	}
+
+	// 3. Different Accept-Language header -> MISS
+	r3 := doPost("tr", `{"q":"edge","request_id":"req-3","category":"compute"}`)
+	if r3.Header().Get("X-CaaS-Cache") != "MISS" {
+		t.Fatalf("expected MISS when Accept-Language changes, got %q", r3.Header().Get("X-CaaS-Cache"))
+	}
+
+	// 4. Different body field -> MISS
+	r4 := doPost("en", `{"q":"cache","request_id":"req-4","category":"storage"}`)
+	if r4.Header().Get("X-CaaS-Cache") != "MISS" {
+		t.Fatalf("expected MISS when body query changes, got %q", r4.Header().Get("X-CaaS-Cache"))
+	}
+
+	if got := upstreamCalls.Load(); got != 3 {
+		t.Fatalf("expected 3 upstream calls (3 misses + 1 hit), got %d", got)
 	}
 }

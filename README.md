@@ -135,3 +135,4 @@ make clean-docker-full
 - [Architecture Specification](docs/architecture-spec.md)
 - [Control Plane API Contract](docs/api-contract.md)
 - [Deployment & Observability Guide](deploy/README.md)
+- [Demo Upstream & Traffic Generation Use Cases](demo-upstream/README.md)

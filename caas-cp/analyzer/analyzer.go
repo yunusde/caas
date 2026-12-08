@@ -1,9 +1,11 @@
 package analyzer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -28,6 +30,9 @@ const (
 	maxStabilitySamples = 200
 	maxSamplePaths      = 10
 	maxAuthPerKey       = 64
+	maxTrackedHeaders   = 32
+	maxHeaderBaseKeys   = 32
+	maxHeaderDistinct   = 24
 	authShortWindow     = 15 * time.Second
 	authFallbackWindow  = 60 * time.Second
 )
@@ -63,15 +68,31 @@ type keyStabilityState struct {
 
 type compactEvent struct {
 	timestamp       time.Time
+	path            string
+	query           string
+	rawBody         []byte
+	bodyHash        string
+	candHeaders     map[string]string
 	concreteKey     string
 	responseHash    string
 	latencyMS       int64
 	statusCode      int
 	responseSize    int
 	authFingerprint string
+	hasAuth         bool
 	cacheControl    string
 	hasSetCookie    bool
 	hashChanged     bool
+}
+
+type headerVarianceTracker struct {
+	canonicalName   string
+	highCardinality bool
+	byBaseKey       map[string]map[string]string // baseKey -> headerVal -> lastResponseHash
+	sameValMatches  int64
+	sameValTotal    int64
+	diffValMismatch int64
+	diffValTotal    int64
 }
 
 type endpointState struct {
@@ -107,6 +128,16 @@ type endpointState struct {
 	authCrossPairs       int64
 	authCrossMatches     int64
 	authCrossMismatches  int64
+
+	// Request body & header variance detection
+	hasRequestBody         bool
+	explicitVaryHeaders    map[string]string // lower -> canonical header name
+	headerStats            map[string]*headerVarianceTracker
+	detectedVaryHeaders    []string
+	allBodyFields          map[string]struct{}
+	bodyRespFields         map[string]map[string]string // responseHash -> fieldPath -> firstSeenVal
+	nonEffectiveBodyFields map[string]int               // fieldPath -> count of same-response diffs
+	detectedBodyFields     []string
 
 	// Auto-shadow dedup
 	autoShadowTriggered bool
@@ -424,8 +455,13 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			lastSeen:       ts,
 			statusCounts:   make(map[int]int64),
 			samplePathsSet: make(map[string]struct{}),
-			concreteKeys:   make(map[string]*keyStabilityState),
-			distinctAuth:   make(map[string]struct{}),
+			concreteKeys:           make(map[string]*keyStabilityState),
+			distinctAuth:           make(map[string]struct{}),
+			explicitVaryHeaders:    make(map[string]string),
+			headerStats:            make(map[string]*headerVarianceTracker),
+			allBodyFields:          make(map[string]struct{}),
+			bodyRespFields:         make(map[string]map[string]string),
+			nonEffectiveBodyFields: make(map[string]int),
 		}
 		a.endpoints[epID] = ep
 	}
@@ -479,131 +515,68 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 		ep.sawExplicitNoCache = true
 	}
 
-	concreteKey := keys.GenerateConcreteKey(method, path, ev.Query)
+	// Track canonical request body hash & detect non-effective volatile JSON fields.
+	var rawBody []byte
+	if ev.RequestBody != "" && len(ev.RequestBody) <= 64*1024 {
+		rawBody = []byte(ev.RequestBody)
+	}
+	bodyFieldsChanged := ep.observeBodyFieldVarianceLocked(rawBody, ev.ResponseHash, ev.ResponseStatus)
 
-	// Per-concrete-key hash stability tracking.
-	hashChanged := false
-	ks, exists := ep.concreteKeys[concreteKey]
-	if !exists {
-		if len(ep.concreteKeys) >= a.cfg.MaxConcreteKeys {
-			evictOldestKey(ep.concreteKeys)
-		}
-		ks = &keyStabilityState{
-			lastHash:   ev.ResponseHash,
-			runStart:   ts,
-			runLast:    ts,
-			runCount:   1,
-			authHashes: make(map[string]authObs),
-		}
-		ep.concreteKeys[concreteKey] = ks
-	} else if ev.ResponseHash != "" && ev.ResponseStatus >= 200 && ev.ResponseStatus < 300 {
-		if ks.lastHash == "" {
-			ks.lastHash = ev.ResponseHash
-			ks.runStart = ts
-			ks.runLast = ts
-			ks.runCount = 1
-		} else if ev.ResponseHash == ks.lastHash {
-			if ts.After(ks.runLast) {
-				ks.runLast = ts
-			}
-			ks.runCount++
-		} else {
-			// Hash changed: record observed stability duration for the completed run.
-			hashChanged = true
-			stableSec := 0.0
-			if ks.runCount >= 2 {
-				stableSec = math.Max(0, ks.runLast.Sub(ks.runStart).Seconds())
-			}
-			ep.appendClosedDuration(stableSec)
-			ep.appendStabilitySample(schemas.StabilitySample{
-				ConcreteKey:   concreteKey,
-				StableSeconds: round2(stableSec),
-				HitCount:      ks.runCount,
-				HashChanged:   true,
-				ObservedAt:    ts,
-			})
-			ep.hashChangesObserved++
-
-			ks.lastHash = ev.ResponseHash
-			ks.runStart = ts
-			ks.runLast = ts
-			ks.runCount = 1
-			ks.lastCheckpointCount = 0
+	var bodyHash string
+	if len(rawBody) > 0 && len(ep.detectedBodyFields) > 0 {
+		bodyHash = keys.HashRequestBody(rawBody, ep.detectedBodyFields)
+	} else {
+		bodyHash = strings.TrimSpace(ev.RequestBodyHash)
+		if bodyHash == "" && len(rawBody) > 0 {
+			bodyHash = keys.HashRequestBody(rawBody, nil)
 		}
 	}
+	if bodyHash != "" {
+		ep.hasRequestBody = true
+	}
+
+	// Extract non-noisy, non-sensitive candidate request headers for variance detection.
+	candHeaders := filterCandidateHeaders(ev.RequestHeaders)
+
+	// Observe upstream Vary header and statistical header->response variance.
+	baseKey := keys.GenerateConcreteKeyWithContext(method, path, ev.Query, bodyHash, nil, nil)
+	varyChanged := ep.observeHeaderVarianceLocked(ev.ResponseVary, candHeaders, baseKey, ev.ResponseHash, ev.ResponseStatus)
+	if bodyFieldsChanged || varyChanged {
+		ep.recomputeConcreteKeysFromRingLocked(a.cfg.MaxConcreteKeys)
+	}
+
+	concreteKey := keys.GenerateConcreteKeyWithContext(method, path, ev.Query, bodyHash, candHeaders, ep.detectedVaryHeaders)
+
+	// Per-concrete-key hash stability tracking.
+	hashChanged := ep.recordKeyObservationLocked(concreteKey, ev.ResponseHash, ev.ResponseStatus, ts, a.cfg.MaxConcreteKeys)
+
+	hasAuth := ev.HasAuthHeader || ev.AuthFingerprint != ""
 
 	// Record event for replay simulation & detail inspection.
 	ep.appendCompactEvent(compactEvent{
 		timestamp:       ts,
+		path:            path,
+		query:           ev.Query,
+		rawBody:         rawBody,
+		bodyHash:        bodyHash,
+		candHeaders:     candHeaders,
 		concreteKey:     concreteKey,
 		responseHash:    ev.ResponseHash,
 		latencyMS:       ev.LatencyMS,
 		statusCode:      ev.ResponseStatus,
 		responseSize:    ev.ResponseSize,
 		authFingerprint: ev.AuthFingerprint,
+		hasAuth:         hasAuth,
 		cacheControl:    ev.ResponseCacheCtl,
 		hasSetCookie:    ev.HasSetCookie,
 		hashChanged:     hashChanged,
 	}, a.cfg.EventRingSize)
 
+	ks := ep.concreteKeys[concreteKey]
+
 	// Auth-variance safety tracking.
-	hasAuth := ev.HasAuthHeader || ev.AuthFingerprint != ""
 	if hasAuth {
-		ep.sawAuth = true
-		if ev.AuthFingerprint != "" && ev.ResponseHash != "" && ev.ResponseStatus >= 200 && ev.ResponseStatus < 300 {
-			ep.distinctAuth[ev.AuthFingerprint] = struct{}{}
-
-			compared := false
-			for otherAuth, obs := range ks.authHashes {
-				if otherAuth == ev.AuthFingerprint {
-					continue
-				}
-				diff := ts.Sub(obs.ts)
-				if diff < 0 {
-					diff = -diff
-				}
-				if diff <= authShortWindow {
-					compared = true
-					ep.authCrossPairs++
-					if obs.hash == ev.ResponseHash {
-						ep.authCrossMatches++
-					} else {
-						ep.authCrossMismatches++
-					}
-				}
-			}
-			// Fallback comparison window for sparser traffic if no short-window peer existed.
-			if !compared {
-				for otherAuth, obs := range ks.authHashes {
-					if otherAuth == ev.AuthFingerprint {
-						continue
-					}
-					diff := ts.Sub(obs.ts)
-					if diff < 0 {
-						diff = -diff
-					}
-					if diff <= authFallbackWindow {
-						ep.authCrossPairs++
-						if obs.hash == ev.ResponseHash {
-							ep.authCrossMatches++
-						} else {
-							ep.authCrossMismatches++
-						}
-						break
-					}
-				}
-			}
-
-			if len(ks.authHashes) >= maxAuthPerKey {
-				if _, ok := ks.authHashes[ev.AuthFingerprint]; !ok {
-					evictOldestAuth(ks.authHashes)
-				}
-			}
-			ks.authHashes[ev.AuthFingerprint] = authObs{hash: ev.ResponseHash, ts: ts}
-			if len(ks.authHashes) > ep.maxDistinctAuthOnKey {
-				ep.maxDistinctAuthOnKey = len(ks.authHashes)
-			}
-		}
+		ep.recordAuthObservationLocked(ks, ev.AuthFingerprint, ev.ResponseHash, ev.ResponseStatus, ts)
 	}
 
 	return epID
@@ -660,6 +633,8 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 
 	samplePaths := make([]string, len(ep.samplePaths))
 	copy(samplePaths, ep.samplePaths)
+	detectedVary := make([]string, len(ep.detectedVaryHeaders))
+	copy(detectedVary, ep.detectedVaryHeaders)
 
 	profile := schemas.EndpointProfile{
 		ID:                     ep.id,
@@ -686,18 +661,13 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		FirstSeen:              ep.firstSeen,
 		LastSeen:               ep.lastSeen,
 		SamplePaths:            samplePaths,
+		DetectedVaryHeaders:    detectedVary,
+		HasRequestBody:         ep.hasRequestBody,
 		BlockReason:            authBlockReason,
 	}
 
-	// Gate 1: Only cache GET / HEAD.
-	if ep.method != "GET" && ep.method != "HEAD" {
-		if profile.BlockReason == "" {
-			profile.BlockReason = fmt.Sprintf("Non-idempotent HTTP method (%s)", ep.method)
-		}
-		return profile, nil, false
-	}
-
-	// Gate 2: Auth-safety policy (never suggest personalized, explicit no-cache, or unverified auth).
+	// Gate 1: Auth-safety policy (never suggest personalized, explicit no-cache, or unverified auth).
+	// Any HTTP method (GET, HEAD, POST, etc.) is eligible as a caching candidate.
 	if authSafety != schemas.AuthSafetyPublic && authSafety != schemas.AuthSafetySharedBehindAuth {
 		return profile, nil, false
 	}
@@ -785,17 +755,38 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		len(ep.distinctAuth),
 	)
 
+	detectedBodyFields := make([]string, len(ep.detectedBodyFields))
+	copy(detectedBodyFields, ep.detectedBodyFields)
+
+	var keyNotes []string
+	if ep.hasRequestBody {
+		if len(detectedBodyFields) > 0 {
+			keyNotes = append(keyNotes, fmt.Sprintf("request body fields [%s]", strings.Join(detectedBodyFields, ", ")))
+		} else {
+			keyNotes = append(keyNotes, "request body hash included in cache key")
+		}
+	}
+	if len(detectedVary) > 0 {
+		keyNotes = append(keyNotes, fmt.Sprintf("varies by headers [%s]", strings.Join(detectedVary, ", ")))
+	}
+	keySuffix := ""
+	if len(keyNotes) > 0 {
+		keySuffix = " Cache key: " + strings.Join(keyNotes, "; ") + "."
+	}
+
 	rationale := fmt.Sprintf(
-		"%s. Recommending %ds TTL (projected %.0f%% hit rate, %.1f%% staleness, saving ~%.0fms/req). %s.",
+		"%s. Recommending %ds TTL (projected %.0f%% hit rate, %.1f%% staleness, saving ~%.0fms/req). %s.%s",
 		stabilityNote,
 		suggestedTTL,
 		sim.hitRate*100,
 		sim.stalenessRate*100,
 		sim.latencySavedMS,
 		authNote,
+		keySuffix,
 	)
 
 	now := time.Now().UTC()
+	includeBody := true
 	sug := &schemas.Suggestion{
 		ID:                        SuggestionID(ep.id),
 		EndpointID:                ep.id,
@@ -803,6 +794,9 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		Method:                    ep.method,
 		RouteTemplate:             ep.routeTemplate,
 		PathPattern:               normalize.TemplateToPathPattern(ep.routeTemplate),
+		CacheKeyHeaders:           detectedVary,
+		IncludeRequestBody:        &includeBody,
+		CacheKeyBodyFields:        detectedBodyFields,
 		SuggestedTTLSeconds:       suggestedTTL,
 		EnableBackgroundRefresh:   enableSWR,
 		RefreshIntervalSeconds:    refreshInterval,
@@ -1083,6 +1077,453 @@ func hasNoCacheDirective(cacheControl string) bool {
 		}
 	}
 	return false
+}
+
+var noisyRequestHeaders = map[string]bool{
+	"host":                      true,
+	"content-length":            true,
+	"content-type":              true,
+	"content-encoding":          true,
+	"user-agent":                true,
+	"date":                      true,
+	"connection":                true,
+	"keep-alive":                true,
+	"transfer-encoding":         true,
+	"upgrade":                   true,
+	"te":                        true,
+	"via":                       true,
+	"accept-encoding":           true,
+	"cache-control":             true,
+	"pragma":                    true,
+	"referer":                   true,
+	"origin":                    true,
+	"x-request-id":              true,
+	"x-trace-id":                true,
+	"x-correlation-id":          true,
+	"traceparent":               true,
+	"tracestate":                true,
+	"x-forwarded-for":           true,
+	"x-forwarded-host":          true,
+	"x-forwarded-proto":         true,
+	"x-forwarded-port":          true,
+	"x-real-ip":                 true,
+	"forwarded":                 true,
+	"if-none-match":             true,
+	"if-modified-since":         true,
+	"dnt":                       true,
+	"upgrade-insecure-requests": true,
+}
+
+func isNoisyHeader(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" || lower == "*" {
+		return true
+	}
+	if keys.IsForbiddenCacheKeyHeader(lower) {
+		return true
+	}
+	if noisyRequestHeaders[lower] {
+		return true
+	}
+	if strings.HasPrefix(lower, "sec-") ||
+		strings.HasPrefix(lower, "access-control-request-") ||
+		strings.HasPrefix(lower, "x-caas-") ||
+		strings.HasPrefix(lower, "x-b3-") ||
+		strings.HasPrefix(lower, "cf-") {
+		return true
+	}
+	return false
+}
+
+func filterCandidateHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for k, v := range headers {
+		if isNoisyHeader(k) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, 4)
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func (ep *endpointState) recordKeyObservationLocked(concreteKey, responseHash string, status int, ts time.Time, maxKeys int) bool {
+	hashChanged := false
+	ks, exists := ep.concreteKeys[concreteKey]
+	if !exists {
+		if len(ep.concreteKeys) >= maxKeys {
+			evictOldestKey(ep.concreteKeys)
+		}
+		ks = &keyStabilityState{
+			lastHash:   responseHash,
+			runStart:   ts,
+			runLast:    ts,
+			runCount:   1,
+			authHashes: make(map[string]authObs),
+		}
+		ep.concreteKeys[concreteKey] = ks
+		return false
+	}
+
+	if responseHash != "" && status >= 200 && status < 300 {
+		if ks.lastHash == "" {
+			ks.lastHash = responseHash
+			ks.runStart = ts
+			ks.runLast = ts
+			ks.runCount = 1
+		} else if responseHash == ks.lastHash {
+			if ts.After(ks.runLast) {
+				ks.runLast = ts
+			}
+			ks.runCount++
+		} else {
+			hashChanged = true
+			stableSec := 0.0
+			if ks.runCount >= 2 {
+				stableSec = math.Max(0, ks.runLast.Sub(ks.runStart).Seconds())
+			}
+			ep.appendClosedDuration(stableSec)
+			ep.appendStabilitySample(schemas.StabilitySample{
+				ConcreteKey:   concreteKey,
+				StableSeconds: round2(stableSec),
+				HitCount:      ks.runCount,
+				HashChanged:   true,
+				ObservedAt:    ts,
+			})
+			ep.hashChangesObserved++
+
+			ks.lastHash = responseHash
+			ks.runStart = ts
+			ks.runLast = ts
+			ks.runCount = 1
+			ks.lastCheckpointCount = 0
+		}
+	}
+	return hashChanged
+}
+
+// observeHeaderVarianceLocked inspects upstream Vary headers and statistical correlation
+// across sanitized request headers. Returns true if ep.detectedVaryHeaders changed.
+func (ep *endpointState) observeHeaderVarianceLocked(
+	responseVary string,
+	candHeaders map[string]string,
+	baseKey string,
+	responseHash string,
+	status int,
+) bool {
+	if ep.explicitVaryHeaders == nil {
+		ep.explicitVaryHeaders = make(map[string]string)
+	}
+	if ep.headerStats == nil {
+		ep.headerStats = make(map[string]*headerVarianceTracker)
+	}
+
+	// Signal 1: Explicit upstream Vary response header.
+	if responseVary != "" {
+		for _, part := range strings.Split(responseVary, ",") {
+			trimmed := strings.TrimSpace(part)
+			if isNoisyHeader(trimmed) {
+				continue
+			}
+			lower := strings.ToLower(trimmed)
+			if _, exists := ep.explicitVaryHeaders[lower]; !exists {
+				ep.explicitVaryHeaders[lower] = trimmed
+			}
+		}
+	}
+
+	// Signal 2: Statistical correlation on 2xx responses with a response hash.
+	if responseHash != "" && status >= 200 && status < 300 && len(candHeaders) > 0 {
+		for origName, val := range candHeaders {
+			lower := strings.ToLower(strings.TrimSpace(origName))
+			if lower == "" {
+				continue
+			}
+			tracker, ok := ep.headerStats[lower]
+			if !ok {
+				if len(ep.headerStats) >= maxTrackedHeaders {
+					continue
+				}
+				tracker = &headerVarianceTracker{
+					canonicalName: origName,
+					byBaseKey:     make(map[string]map[string]string),
+				}
+				ep.headerStats[lower] = tracker
+			}
+			if tracker.highCardinality {
+				continue
+			}
+			valMap, ok := tracker.byBaseKey[baseKey]
+			if !ok {
+				if len(tracker.byBaseKey) >= maxHeaderBaseKeys {
+					continue
+				}
+				valMap = make(map[string]string)
+				tracker.byBaseKey[baseKey] = valMap
+			}
+
+			// Compare against previously seen values on this same baseKey.
+			if prevHash, seenSame := valMap[val]; seenSame {
+				tracker.sameValTotal++
+				if prevHash == responseHash {
+					tracker.sameValMatches++
+				}
+			}
+			for otherVal, otherHash := range valMap {
+				if otherVal == val {
+					continue
+				}
+				tracker.diffValTotal++
+				if otherHash != responseHash {
+					tracker.diffValMismatch++
+				}
+			}
+
+			if _, seenSame := valMap[val]; !seenSame {
+				if len(valMap) >= maxHeaderDistinct {
+					tracker.highCardinality = true
+					continue
+				}
+			}
+			valMap[val] = responseHash
+		}
+	}
+
+	// Build updated set of detected variance headers.
+	combined := make([]string, 0, len(ep.explicitVaryHeaders)+4)
+	for _, name := range ep.explicitVaryHeaders {
+		combined = append(combined, name)
+	}
+	for lower, tracker := range ep.headerStats {
+		if _, explicit := ep.explicitVaryHeaders[lower]; explicit {
+			continue
+		}
+		if tracker.highCardinality || tracker.diffValTotal < 2 {
+			continue
+		}
+		diffRatio := float64(tracker.diffValMismatch) / float64(tracker.diffValTotal)
+		if diffRatio < 0.50 {
+			continue
+		}
+		if tracker.sameValTotal >= 2 {
+			sameRatio := float64(tracker.sameValMatches) / float64(tracker.sameValTotal)
+			if sameRatio < 0.70 {
+				continue
+			}
+		}
+		combined = append(combined, tracker.canonicalName)
+	}
+
+	next := keys.NormalizeHeaderList(combined)
+	if equalStringSlices(ep.detectedVaryHeaders, next) {
+		return false
+	}
+	ep.detectedVaryHeaders = next
+	return true
+}
+
+// observeBodyFieldVarianceLocked inspects JSON request body fields across identical
+// 2xx responses to identify non-effective/volatile fields (e.g. request_id, timestamp).
+// When non-effective fields are proven, ep.detectedBodyFields is set to the remaining
+// effective fields (formatted as "$.field") and returns true.
+func (ep *endpointState) observeBodyFieldVarianceLocked(rawBody []byte, responseHash string, status int) bool {
+	if len(rawBody) == 0 || responseHash == "" || status < 200 || status >= 300 {
+		return false
+	}
+	flat := flattenJSONFields(rawBody)
+	if len(flat) == 0 {
+		return false
+	}
+	if ep.allBodyFields == nil {
+		ep.allBodyFields = make(map[string]struct{})
+	}
+	if ep.bodyRespFields == nil {
+		ep.bodyRespFields = make(map[string]map[string]string)
+	}
+	if ep.nonEffectiveBodyFields == nil {
+		ep.nonEffectiveBodyFields = make(map[string]int)
+	}
+
+	for f := range flat {
+		if len(ep.allBodyFields) < 64 {
+			ep.allBodyFields[f] = struct{}{}
+		}
+	}
+
+	prev, seen := ep.bodyRespFields[responseHash]
+	if !seen {
+		if len(ep.bodyRespFields) < 64 {
+			ep.bodyRespFields[responseHash] = flat
+		}
+		return false
+	}
+
+	for f, val := range flat {
+		if prevVal, ok := prev[f]; ok && prevVal != val {
+			ep.nonEffectiveBodyFields[f]++
+		}
+	}
+
+	// Build effective field set: keep fields that have not been proven non-effective (>= 2 diffs on same response).
+	var effective []string
+	var excluded int
+	for f := range ep.allBodyFields {
+		if ep.nonEffectiveBodyFields[f] >= 2 {
+			excluded++
+			continue
+		}
+		effective = append(effective, "$."+f)
+	}
+	if excluded == 0 || len(effective) == 0 {
+		return false
+	}
+	sort.Strings(effective)
+	if equalStringSlices(ep.detectedBodyFields, effective) {
+		return false
+	}
+	ep.detectedBodyFields = effective
+	return true
+}
+
+func flattenJSONFields(raw []byte) map[string]string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var obj map[string]any
+	if err := dec.Decode(&obj); err != nil || len(obj) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(obj))
+	flattenJSONMap("", obj, 0, out)
+	return out
+}
+
+func flattenJSONMap(prefix string, m map[string]any, depth int, out map[string]string) {
+	if depth > 2 || len(out) >= 32 {
+		return
+	}
+	for k, v := range m {
+		if len(out) >= 32 {
+			return
+		}
+		key := k
+		if prefix != "" {
+			key = prefix + "." + k
+		}
+		if sub, ok := v.(map[string]any); ok && depth < 2 && len(sub) > 0 {
+			flattenJSONMap(key, sub, depth+1, out)
+			continue
+		}
+		if encoded, err := json.Marshal(v); err == nil {
+			out[key] = string(encoded)
+		}
+	}
+}
+
+func (ep *endpointState) recordAuthObservationLocked(ks *keyStabilityState, authFingerprint, responseHash string, status int, ts time.Time) {
+	ep.sawAuth = true
+	if ks == nil || authFingerprint == "" || responseHash == "" || status < 200 || status >= 300 {
+		return
+	}
+	ep.distinctAuth[authFingerprint] = struct{}{}
+
+	compared := false
+	for otherAuth, obs := range ks.authHashes {
+		if otherAuth == authFingerprint {
+			continue
+		}
+		diff := ts.Sub(obs.ts)
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff <= authShortWindow {
+			compared = true
+			ep.authCrossPairs++
+			if obs.hash == responseHash {
+				ep.authCrossMatches++
+			} else {
+				ep.authCrossMismatches++
+			}
+		}
+	}
+	// Fallback comparison window for sparser traffic if no short-window peer existed.
+	if !compared {
+		for otherAuth, obs := range ks.authHashes {
+			if otherAuth == authFingerprint {
+				continue
+			}
+			diff := ts.Sub(obs.ts)
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff <= authFallbackWindow {
+				ep.authCrossPairs++
+				if obs.hash == responseHash {
+					ep.authCrossMatches++
+				} else {
+					ep.authCrossMismatches++
+				}
+				break
+			}
+		}
+	}
+
+	if len(ks.authHashes) >= maxAuthPerKey {
+		if _, ok := ks.authHashes[authFingerprint]; !ok {
+			evictOldestAuth(ks.authHashes)
+		}
+	}
+	ks.authHashes[authFingerprint] = authObs{hash: responseHash, ts: ts}
+	if len(ks.authHashes) > ep.maxDistinctAuthOnKey {
+		ep.maxDistinctAuthOnKey = len(ks.authHashes)
+	}
+}
+
+// recomputeConcreteKeysFromRingLocked rebuilds concrete-key stability and auth-safety state
+// from ep.eventRing whenever a new variance header or effective body field subset is discovered
+// mid-stream, preventing earlier observations from fragmenting keys or skewing volatility/auth checks.
+func (ep *endpointState) recomputeConcreteKeysFromRingLocked(maxKeys int) {
+	ep.concreteKeys = make(map[string]*keyStabilityState)
+	ep.closedDurations = nil
+	ep.stabilityRing = nil
+	ep.hashChangesObserved = 0
+	ep.maxDistinctAuthOnKey = 0
+	ep.authCrossPairs = 0
+	ep.authCrossMatches = 0
+	ep.authCrossMismatches = 0
+
+	for i := range ep.eventRing {
+		ev := &ep.eventRing[i]
+		if len(ev.rawBody) > 0 && len(ep.detectedBodyFields) > 0 {
+			ev.bodyHash = keys.HashRequestBody(ev.rawBody, ep.detectedBodyFields)
+		}
+		ck := keys.GenerateConcreteKeyWithContext(ep.method, ev.path, ev.query, ev.bodyHash, ev.candHeaders, ep.detectedVaryHeaders)
+		ev.concreteKey = ck
+		ev.hashChanged = ep.recordKeyObservationLocked(ck, ev.responseHash, ev.statusCode, ev.timestamp, maxKeys)
+		if ev.hasAuth {
+			ep.recordAuthObservationLocked(ep.concreteKeys[ck], ev.authFingerprint, ev.responseHash, ev.statusCode, ev.timestamp)
+		}
+	}
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (ep *endpointState) appendClosedDuration(d float64) {
