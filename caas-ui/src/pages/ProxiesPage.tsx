@@ -157,7 +157,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       await api.updateProxy(proxy.proxy_id, { caching_disabled: nextDisabled });
       notify(
         nextDisabled ? 'info' : 'success',
-        nextDisabled ? 'Proxy caching paused (bypass mode)' : 'Proxy caching resumed',
+        nextDisabled ? 'Proxy-only mode enabled (caching bypassed)' : 'Proxy caching resumed',
         `${proxy.proxy_id} ${
           nextDisabled
             ? 'will forward all requests directly to upstream.'
@@ -303,7 +303,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
               {summary.bypassed}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              {summary.bypassed === 1 ? 'proxy' : 'proxies'} paused
+              {summary.bypassed === 1 ? 'proxy' : 'proxies'} in proxy-only mode
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -534,7 +534,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       title={
                         proxy.caching_disabled
                           ? 'Resume cache evaluation on this proxy'
-                          : 'Pause caching on this proxy (forward all requests directly to upstream)'
+                          : 'Switch this proxy to pass-through mode (forward all requests directly to upstream)'
                       }
                     >
                       {busy === 'bypass' ? (

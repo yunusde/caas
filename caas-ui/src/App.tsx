@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -18,13 +18,16 @@ import {
   Sun,
   Wifi,
   WifiOff,
+  Workflow,
 } from 'lucide-react';
 import { api } from './api/client';
 import type {
+  AuthSafety,
   CircuitBreakerEvent,
   EndpointProfile,
   OverviewStats,
   ProxyInfo,
+  ProxyStatus,
   RuleWithStats,
   RulesetHistoryEntry,
   ServiceRoute,
@@ -32,6 +35,11 @@ import type {
 } from './api/types';
 import { EmergencyPauseModal } from './components/EmergencyPauseModal';
 import { EndpointDetailDrawer } from './components/EndpointDetailDrawer';
+import {
+  GlobalAlertBanner,
+  NotificationCenter,
+  type AppNotification,
+} from './components/NotificationCenter';
 import { ErrorBanner } from './components/States';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
@@ -43,7 +51,9 @@ import { ProxiesPage } from './pages/ProxiesPage';
 import { RulesetHistoryPage } from './pages/RulesetHistoryPage';
 import { ShadowPage } from './pages/ShadowPage';
 import { SuggestionsPage } from './pages/SuggestionsPage';
-import { formatClockTime } from './utils/format';
+import { TrafficFlowPage } from './pages/TrafficFlowPage';
+import { formatClockTime, formatDuration } from './utils/format';
+import { evaluateShadowReadiness, useShadowReadinessConfig } from './utils/shadowReadiness';
 
 export interface EndpointLookup {
   endpointId?: string;
@@ -67,12 +77,24 @@ interface DashboardSnapshot {
 function DashboardShell() {
   const { isDark, toggleTheme } = useTheme();
   const { notify } = useToast();
+  const { config: shadowReadinessConfig } = useShadowReadinessConfig();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [trendHistory, setTrendHistory] = useState<OverviewTrendPoint[]>([]);
   const [inspectedEndpointId, setInspectedEndpointId] = useState<string | null>(null);
   const [emergencyPauseOpen, setEmergencyPauseOpen] = useState(false);
   const [focusAlertsToken, setFocusAlertsToken] = useState(0);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  const alertTrackerRef = useRef({
+    initialized: false,
+    seenPendingSuggestionIds: new Set<string>(),
+    seenBreakerEventIds: new Set<string>(),
+    seenShadowReadyRuleIds: new Set<string>(),
+    seenEndpointIds: new Set<string>(),
+    endpointAuthSafety: new Map<string, AuthSafety>(),
+    proxyStatuses: new Map<string, ProxyStatus>(),
+  });
 
   const fetchSnapshot = useCallback(async (): Promise<DashboardSnapshot> => {
     const [overview, proxiesRes, services, endpoints, suggestions, rulesRes, breakerEvents, historyRes] =
@@ -146,9 +168,476 @@ function DashboardShell() {
       .map((r) => r.rule.rule_id),
   );
   const allBreakerEvents = [...breakerEvents, ...(overview?.recent_breaker_events ?? [])];
-  const breakerCount = new Set(
-    allBreakerEvents.filter((ev) => activeBreakerRuleIds.has(ev.rule_id)).map((ev) => ev.rule_id),
-  ).size;
+  const activeBreakerEvents = allBreakerEvents.filter((ev) => activeBreakerRuleIds.has(ev.rule_id));
+  const breakerCount = new Set(activeBreakerEvents.map((ev) => ev.rule_id)).size;
+  const latestBreakerRoute = activeBreakerEvents[0]?.route_template;
+  const offlineProxyCount = proxies.filter((p) => p.status === 'offline').length;
+
+  const findEndpointRpm = useCallback(
+    (eps: EndpointProfile[], serviceId: string, method: string, routeTemplate: string): number | undefined => {
+      const m = method.toUpperCase();
+      const ep = eps.find(
+        (e) => e.service_id === serviceId && e.method.toUpperCase() === m && e.route_template === routeTemplate,
+      );
+      return ep?.requests_per_minute;
+    },
+    [],
+  );
+
+  const readyShadowRules = rules.filter((item) => {
+    if (item.rule.phase !== 'shadow') return false;
+    const rpm = findEndpointRpm(endpoints, item.rule.service_id, item.rule.method, item.rule.route_template);
+    return evaluateShadowReadiness(item.rule, item.stats, {
+      requestsPerMinute: rpm,
+      config: shadowReadinessConfig,
+    }).isReady;
+  });
+  const readyToPromoteCount = readyShadowRules.length;
+  const latestReadyRoute = readyShadowRules[0]
+    ? `${readyShadowRules[0].rule.method} ${readyShadowRules[0].rule.route_template || readyShadowRules[0].rule.path_pattern}`
+    : undefined;
+
+  // Detect important live events across 3s polling snapshots and surface Alerts + Notifications.
+  useEffect(() => {
+    if (!data) return;
+    const tracker = alertTrackerRef.current;
+    const incomingSuggestions = data.suggestions;
+    const incomingRules = data.rules;
+    const incomingProxies = data.proxies;
+    const incomingEndpoints = data.endpoints;
+    const nowMs = Date.now();
+
+    // Deduplicate breaker events by ID (newest first).
+    const breakerById = new Map<string, CircuitBreakerEvent>();
+    for (const ev of [...data.breakerEvents, ...(data.overview?.recent_breaker_events ?? [])]) {
+      if (!breakerById.has(ev.id)) {
+        breakerById.set(ev.id, ev);
+      }
+    }
+    const uniqueBreakerEvents = Array.from(breakerById.values());
+
+    if (!tracker.initialized) {
+      tracker.initialized = true;
+      for (const s of incomingSuggestions) {
+        if (s.status === 'pending') tracker.seenPendingSuggestionIds.add(s.id);
+      }
+      for (const ev of uniqueBreakerEvents) {
+        tracker.seenBreakerEventIds.add(ev.id);
+      }
+      const initialReadyRules: { item: RuleWithStats; accuracyPct: number; totalSamples: number; soakSec: number }[] = [];
+      for (const item of incomingRules) {
+        if (item.rule.phase !== 'shadow') continue;
+        const rpm = findEndpointRpm(incomingEndpoints, item.rule.service_id, item.rule.method, item.rule.route_template);
+        const readiness = evaluateShadowReadiness(item.rule, item.stats, {
+          requestsPerMinute: rpm,
+          nowMs,
+          config: shadowReadinessConfig,
+        });
+        if (readiness.isReady) {
+          tracker.seenShadowReadyRuleIds.add(item.rule.rule_id);
+          initialReadyRules.push({
+            item,
+            accuracyPct: readiness.accuracyPct,
+            totalSamples: readiness.totalSamples,
+            soakSec: readiness.elapsedSoakSeconds,
+          });
+        }
+      }
+      for (const p of incomingProxies) {
+        tracker.proxyStatuses.set(p.proxy_id, p.status);
+      }
+      for (const ep of incomingEndpoints) {
+        tracker.seenEndpointIds.add(ep.id);
+        tracker.endpointAuthSafety.set(ep.id, ep.auth_safety);
+      }
+
+      // Seed the notification bell with currently active important items (no toast storm on initial load).
+      const seeded: AppNotification[] = [];
+      const activeIds = new Set(
+        incomingRules
+          .filter((r) => r.rule.phase !== 'live' && Boolean(r.rule.status_reason))
+          .map((r) => r.rule.rule_id),
+      );
+      const seenActiveRule = new Set<string>();
+      for (const ev of uniqueBreakerEvents) {
+        if (!activeIds.has(ev.rule_id) || seenActiveRule.has(ev.rule_id)) continue;
+        seenActiveRule.add(ev.rule_id);
+        seeded.push({
+          id: `breaker:${ev.id}`,
+          severity: 'critical',
+          category: 'breaker',
+          title: `Auto-demoted to ${ev.to_phase}: ${ev.route_template}`,
+          description: `${ev.reason} (drift ${(ev.drift_rate * 100).toFixed(1)}% over ${ev.sample_count} samples)`,
+          timestamp: ev.timestamp,
+          read: false,
+          actionLabel: 'Review Shadow',
+          targetTab: 'shadow',
+          endpointLookup: { serviceId: ev.service_id, routeTemplate: ev.route_template },
+        });
+      }
+      for (const p of incomingProxies) {
+        if (p.status === 'offline') {
+          seeded.push({
+            id: `proxy-offline:${p.proxy_id}:${p.last_seen}`,
+            severity: 'warning',
+            category: 'proxy',
+            title: `Proxy offline: ${p.proxy_id}`,
+            description: 'Heartbeat missed — check proxy connectivity and ruleset sync.',
+            timestamp: p.last_seen,
+            read: false,
+            actionLabel: 'Inspect Proxies',
+            targetTab: 'proxies',
+          });
+        }
+      }
+      for (const { item, accuracyPct, totalSamples, soakSec } of initialReadyRules) {
+        seeded.push({
+          id: `shadow-ready-initial:${item.rule.rule_id}`,
+          severity: 'success',
+          category: 'shadow_ready',
+          title: `Ready to promote: ${item.rule.method} ${item.rule.route_template || item.rule.path_pattern}`,
+          description: `${accuracyPct.toFixed(1)}% accuracy across ${totalSamples} samples (${formatDuration(soakSec)} soak).`,
+          timestamp: item.stats.updated_at || item.rule.updated_at || new Date().toISOString(),
+          read: false,
+          actionLabel: 'Review & Promote',
+          targetTab: 'shadow',
+          endpointLookup: {
+            serviceId: item.rule.service_id,
+            method: item.rule.method,
+            routeTemplate: item.rule.route_template,
+          },
+        });
+      }
+      const initialPending = incomingSuggestions.filter((s) => s.status === 'pending');
+      if (initialPending.length > 0) {
+        seeded.push({
+          id: `suggestions-initial:${initialPending.length}`,
+          severity: 'info',
+          category: 'suggestion',
+          title: `${initialPending.length} cache suggestion${initialPending.length > 1 ? 's' : ''} in inbox`,
+          description: initialPending
+            .slice(0, 3)
+            .map((s) => `${s.method} ${s.route_template}`)
+            .join(', '),
+          timestamp: initialPending[0].updated_at || new Date().toISOString(),
+          read: false,
+          actionLabel: 'Open Inbox',
+          targetTab: 'suggestions',
+        });
+      }
+      if (seeded.length > 0) {
+        setNotifications(seeded.slice(0, 40));
+      }
+      return;
+    }
+
+    const newItems: AppNotification[] = [];
+
+    // 1. New Circuit-Breaker Auto-Demotions
+    for (const ev of uniqueBreakerEvents) {
+      if (tracker.seenBreakerEventIds.has(ev.id)) continue;
+      tracker.seenBreakerEventIds.add(ev.id);
+      const title = `Auto-demoted to ${ev.to_phase}: ${ev.route_template}`;
+      const description = `${ev.reason} (drift ${(ev.drift_rate * 100).toFixed(1)}% over ${ev.sample_count} samples)`;
+      newItems.push({
+        id: `breaker:${ev.id}`,
+        severity: 'critical',
+        category: 'breaker',
+        title,
+        description,
+        timestamp: ev.timestamp || new Date().toISOString(),
+        read: false,
+        actionLabel: 'Review Shadow',
+        targetTab: 'shadow',
+        endpointLookup: { serviceId: ev.service_id, routeTemplate: ev.route_template },
+      });
+      notify('error', title, description, {
+        durationMs: 10000,
+        action: {
+          label: 'Review Shadow',
+          onClick: () => setActiveTab('shadow'),
+        },
+      });
+    }
+
+    // 2. Newly Discovered Pending Suggestions
+    const newlyPending: Suggestion[] = [];
+    for (const s of incomingSuggestions) {
+      if (s.status !== 'pending') continue;
+      if (tracker.seenPendingSuggestionIds.has(s.id)) continue;
+      tracker.seenPendingSuggestionIds.add(s.id);
+      newlyPending.push(s);
+    }
+    if (newlyPending.length > 0) {
+      for (const s of newlyPending) {
+        newItems.push({
+          id: `suggestion:${s.id}`,
+          severity: 'info',
+          category: 'suggestion',
+          title: `New cache suggestion: ${s.method} ${s.route_template}`,
+          description: `Recommended TTL ${s.suggested_ttl_seconds}s · Est. ${Math.round(s.simulated_hit_rate * 100)}% hit rate`,
+          timestamp: s.updated_at || new Date().toISOString(),
+          read: false,
+          actionLabel: 'Open Inbox',
+          targetTab: 'suggestions',
+          endpointLookup: { endpointId: s.endpoint_id },
+        });
+      }
+      if (newlyPending.length === 1) {
+        const s = newlyPending[0];
+        notify(
+          'info',
+          `New cache suggestion: ${s.method} ${s.route_template}`,
+          `TTL ${s.suggested_ttl_seconds}s · Est. ${Math.round(s.simulated_hit_rate * 100)}% hit rate`,
+          {
+            durationMs: 6500,
+            action: {
+              label: 'Open Inbox',
+              onClick: () => setActiveTab('suggestions'),
+            },
+          },
+        );
+      } else {
+        notify(
+          'info',
+          `${newlyPending.length} new cache suggestions discovered`,
+          newlyPending
+            .slice(0, 3)
+            .map((s) => `${s.method} ${s.route_template}`)
+            .join(', '),
+          {
+            durationMs: 6500,
+            action: {
+              label: 'Open Inbox',
+              onClick: () => setActiveTab('suggestions'),
+            },
+          },
+        );
+      }
+    }
+
+    // 3. Shadow Rules Ready for Live Promotion (using shared shadowReadiness thresholds)
+    for (const item of incomingRules) {
+      if (item.rule.phase !== 'shadow') {
+        tracker.seenShadowReadyRuleIds.delete(item.rule.rule_id);
+        continue;
+      }
+      const rpm = findEndpointRpm(incomingEndpoints, item.rule.service_id, item.rule.method, item.rule.route_template);
+      const readiness = evaluateShadowReadiness(item.rule, item.stats, {
+        requestsPerMinute: rpm,
+        nowMs,
+        config: shadowReadinessConfig,
+      });
+      if (!readiness.isReady) {
+        tracker.seenShadowReadyRuleIds.delete(item.rule.rule_id);
+        continue;
+      }
+      if (!tracker.seenShadowReadyRuleIds.has(item.rule.rule_id)) {
+        tracker.seenShadowReadyRuleIds.add(item.rule.rule_id);
+        const route = item.rule.route_template || item.rule.path_pattern;
+        const title = `Ready to promote: ${item.rule.method} ${route}`;
+        const description = `${readiness.accuracyPct.toFixed(1)}% accuracy across ${readiness.totalSamples} samples (${formatDuration(readiness.elapsedSoakSeconds)} soak).`;
+        newItems.push({
+          id: `shadow-ready:${item.rule.rule_id}:${Date.now()}`,
+          severity: 'success',
+          category: 'shadow_ready',
+          title,
+          description,
+          timestamp: new Date().toISOString(),
+          read: false,
+          actionLabel: 'Review & Promote',
+          targetTab: 'shadow',
+          endpointLookup: {
+            serviceId: item.rule.service_id,
+            method: item.rule.method,
+            routeTemplate: item.rule.route_template,
+          },
+        });
+        notify('success', title, description, {
+          durationMs: 8000,
+          action: {
+            label: 'Review & Promote',
+            onClick: () => setActiveTab('shadow'),
+          },
+        });
+      }
+    }
+
+    // 4. Proxy Online/Offline Transitions
+    for (const p of incomingProxies) {
+      const prev = tracker.proxyStatuses.get(p.proxy_id);
+      tracker.proxyStatuses.set(p.proxy_id, p.status);
+      if (!prev || prev === p.status) continue;
+      if (p.status === 'offline') {
+        const title = `Proxy disconnected: ${p.proxy_id}`;
+        const description = 'Proxy heartbeat missed — traffic may not be synced.';
+        newItems.push({
+          id: `proxy-down:${p.proxy_id}:${Date.now()}`,
+          severity: 'warning',
+          category: 'proxy',
+          title,
+          description,
+          timestamp: new Date().toISOString(),
+          read: false,
+          actionLabel: 'Inspect Proxies',
+          targetTab: 'proxies',
+        });
+        notify('warning', title, description, {
+          durationMs: 8000,
+          action: {
+            label: 'Inspect Proxies',
+            onClick: () => setActiveTab('proxies'),
+          },
+        });
+      } else if (p.status === 'online') {
+        const title = `Proxy reconnected: ${p.proxy_id}`;
+        const description = `Synced at ruleset v${p.current_ruleset_version}.`;
+        newItems.push({
+          id: `proxy-up:${p.proxy_id}:${Date.now()}`,
+          severity: 'success',
+          category: 'proxy',
+          title,
+          description,
+          timestamp: new Date().toISOString(),
+          read: false,
+          actionLabel: 'View Proxies',
+          targetTab: 'proxies',
+        });
+        notify('success', title, description);
+      }
+    }
+
+    // 5. Endpoint Explorer Discovery & Auth-Safety Transitions
+    const newlyDiscoveredEndpoints: EndpointProfile[] = [];
+    for (const ep of incomingEndpoints) {
+      const prevSafety = tracker.endpointAuthSafety.get(ep.id);
+      const isNew = !tracker.seenEndpointIds.has(ep.id);
+      tracker.seenEndpointIds.add(ep.id);
+      tracker.endpointAuthSafety.set(ep.id, ep.auth_safety);
+
+      if (isNew) {
+        newlyDiscoveredEndpoints.push(ep);
+        const isBlockedSafety =
+          ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache';
+        newItems.push({
+          id: `endpoint-new:${ep.id}`,
+          severity: isBlockedSafety ? 'warning' : 'info',
+          category: 'endpoint',
+          title: `Endpoint discovered: ${ep.method} ${ep.route_template}`,
+          description: isBlockedSafety
+            ? `${ep.service_id} · Blocked (${ep.block_reason || ep.auth_safety})`
+            : `${ep.service_id} · ${ep.auth_safety.replace(/_/g, ' ')}`,
+          timestamp: ep.first_seen || new Date().toISOString(),
+          read: false,
+          actionLabel: 'Inspect Endpoint',
+          targetTab: 'endpoints',
+          endpointLookup: { endpointId: ep.id },
+        });
+        continue;
+      }
+
+      if (prevSafety && prevSafety !== ep.auth_safety) {
+        if (ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache') {
+          const title = `Endpoint blocked: ${ep.method} ${ep.route_template}`;
+          const description =
+            ep.block_reason ||
+            ep.auth_safety_note ||
+            `Classified as ${ep.auth_safety.replace(/_/g, ' ')} — excluded from shared caching.`;
+          newItems.push({
+            id: `endpoint-safety:${ep.id}:${ep.auth_safety}:${Date.now()}`,
+            severity: 'warning',
+            category: 'endpoint',
+            title,
+            description,
+            timestamp: ep.last_seen || new Date().toISOString(),
+            read: false,
+            actionLabel: 'Inspect Endpoint',
+            targetTab: 'endpoints',
+            endpointLookup: { endpointId: ep.id },
+          });
+          notify('warning', title, description, {
+            durationMs: 7000,
+            action: {
+              label: 'Inspect Endpoint',
+              onClick: () => {
+                setActiveTab('endpoints');
+                setInspectedEndpointId(ep.id);
+              },
+            },
+          });
+        } else if (prevSafety === 'unverified_auth' && ep.auth_safety === 'shared_behind_auth') {
+          const title = `Auth safety verified: ${ep.method} ${ep.route_template}`;
+          const description =
+            ep.auth_safety_note || 'Verified shared payload across distinct authenticated users.';
+          newItems.push({
+            id: `endpoint-verified:${ep.id}:${Date.now()}`,
+            severity: 'success',
+            category: 'endpoint',
+            title,
+            description,
+            timestamp: ep.last_seen || new Date().toISOString(),
+            read: false,
+            actionLabel: 'Inspect Endpoint',
+            targetTab: 'endpoints',
+            endpointLookup: { endpointId: ep.id },
+          });
+          notify('success', title, description, {
+            durationMs: 6000,
+            action: {
+              label: 'Inspect Endpoint',
+              onClick: () => {
+                setActiveTab('endpoints');
+                setInspectedEndpointId(ep.id);
+              },
+            },
+          });
+        }
+      }
+    }
+
+    if (newlyDiscoveredEndpoints.length === 1) {
+      const ep = newlyDiscoveredEndpoints[0];
+      const isBlockedSafety =
+        ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache';
+      notify(
+        isBlockedSafety ? 'warning' : 'info',
+        `Endpoint discovered: ${ep.method} ${ep.route_template}`,
+        isBlockedSafety
+          ? `${ep.service_id} · ${ep.block_reason || ep.auth_safety.replace(/_/g, ' ')}`
+          : `${ep.service_id} · ${ep.auth_safety.replace(/_/g, ' ')}`,
+        {
+          durationMs: 5500,
+          action: {
+            label: 'Inspect Endpoint',
+            onClick: () => {
+              setActiveTab('endpoints');
+              setInspectedEndpointId(ep.id);
+            },
+          },
+        },
+      );
+    } else if (newlyDiscoveredEndpoints.length > 1) {
+      notify(
+        'info',
+        `${newlyDiscoveredEndpoints.length} new endpoints discovered`,
+        newlyDiscoveredEndpoints
+          .slice(0, 3)
+          .map((ep) => `${ep.method} ${ep.route_template}`)
+          .join(', '),
+        {
+          durationMs: 5500,
+          action: {
+            label: 'Open Explorer',
+            onClick: () => setActiveTab('endpoints'),
+          },
+        },
+      );
+    }
+
+    if (newItems.length > 0) {
+      setNotifications((prev) => [...newItems, ...prev].slice(0, 40));
+    }
+  }, [data, notify, findEndpointRpm, shadowReadinessConfig]);
 
   const handleInspectEndpoint = useCallback(
     (target: EndpointLookup) => {
@@ -195,6 +684,7 @@ function DashboardShell() {
     badgeTone?: 'sky' | 'indigo' | 'emerald' | 'slate';
   }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'flow', label: 'Traffic Flow', icon: Workflow },
     { id: 'suggestions', label: 'Suggestions Inbox', icon: Sparkles, badge: pendingCount, badgeTone: 'sky' },
     { id: 'shadow', label: 'Shadow Validation', icon: FlaskConical, badge: shadowCount, badgeTone: 'indigo' },
     { id: 'live', label: 'Live Rules', icon: Radio, badge: liveCount, badgeTone: 'emerald' },
@@ -367,8 +857,24 @@ function DashboardShell() {
               )}
             </div>
 
-            {/* Emergency Kill-Switch, Theme, Polling & Refresh Controls */}
+            {/* Emergency Kill-Switch, Notifications, Theme, Polling & Refresh Controls */}
             <div className="flex items-center gap-2">
+              <NotificationCenter
+                notifications={notifications}
+                onMarkRead={(id) =>
+                  setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+                }
+                onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
+                onClearAll={() => setNotifications([])}
+                onSelectNotification={(item) => {
+                  if (item.targetTab) {
+                    setActiveTab(item.targetTab);
+                  }
+                  if (item.endpointLookup) {
+                    handleInspectEndpoint(item.endpointLookup);
+                  }
+                }}
+              />
               <button
                 type="button"
                 disabled={liveCount + shadowCount === 0}
@@ -376,12 +882,12 @@ function DashboardShell() {
                 className="btn !py-1.5 text-[11px] border border-rose-300 bg-rose-50 font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-500/45 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
                 title={
                   liveCount + shadowCount > 0
-                    ? `Emergency pause all ${liveCount + shadowCount} active rules`
-                    : 'No active rules to pause'
+                    ? `Emergency switch all ${liveCount + shadowCount} active rules to Proxy mode`
+                    : 'No active rules to switch to Proxy'
                 }
               >
                 <AlertOctagon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Pause All</span>
+                <span className="hidden sm:inline">Proxy All</span>
                 {liveCount + shadowCount > 0 && (
                   <span className="rounded bg-rose-200/80 px-1 py-0.2 font-mono text-[10px] text-rose-900 dark:bg-rose-500/30 dark:text-rose-100">
                     {liveCount + shadowCount}
@@ -471,6 +977,23 @@ function DashboardShell() {
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-6 lg:px-8">
           {error && <ErrorBanner message={error} onRetry={() => void refresh()} />}
 
+          <GlobalAlertBanner
+            activeTab={activeTab}
+            breakerCount={breakerCount}
+            latestBreakerRoute={latestBreakerRoute}
+            offlineProxyCount={offlineProxyCount}
+            pendingCount={pendingCount}
+            readyToPromoteCount={readyToPromoteCount}
+            latestReadyRoute={latestReadyRoute}
+            onInspectBreaker={() => {
+              setActiveTab('overview');
+              setFocusAlertsToken((n) => n + 1);
+            }}
+            onOpenShadow={() => setActiveTab('shadow')}
+            onOpenProxies={() => setActiveTab('proxies')}
+            onOpenSuggestions={() => setActiveTab('suggestions')}
+          />
+
           {activeTab === 'overview' && (
             <OverviewPage
               overview={overview}
@@ -481,6 +1004,21 @@ function DashboardShell() {
               loading={loading}
               focusAlertsToken={focusAlertsToken}
               onRefresh={refresh}
+              onNavigate={setActiveTab}
+              onInspectEndpoint={handleInspectEndpoint}
+            />
+          )}
+
+          {activeTab === 'flow' && (
+            <TrafficFlowPage
+              overview={overview}
+              proxies={proxies}
+              services={services}
+              endpoints={endpoints}
+              rules={rules}
+              rulesetVersion={rulesetVersion}
+              breakerEvents={breakerEvents}
+              loading={loading}
               onNavigate={setActiveTab}
               onInspectEndpoint={handleInspectEndpoint}
             />
@@ -500,6 +1038,7 @@ function DashboardShell() {
           {activeTab === 'shadow' && (
             <ShadowPage
               rules={rules}
+              endpoints={endpoints}
               loading={loading}
               onRefresh={refresh}
               onNavigateToSuggestions={() => setActiveTab('suggestions')}

@@ -41,6 +41,8 @@ export interface CacheRule {
   path_pattern: string;
   route_template: string;
   cache_key_headers?: string[];
+  include_request_body?: boolean;
+  cache_key_body_fields?: string[];
   ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds: number;
@@ -116,6 +118,8 @@ export interface EndpointProfile {
   first_seen: string;
   last_seen: string;
   sample_paths?: string[];
+  detected_vary_headers?: string[];
+  has_request_body?: boolean;
   block_reason?: string;
 }
 
@@ -126,6 +130,9 @@ export interface Suggestion {
   method: string;
   route_template: string;
   path_pattern: string;
+  cache_key_headers?: string[];
+  include_request_body?: boolean;
+  cache_key_body_fields?: string[];
   suggested_ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds: number;
@@ -259,6 +266,9 @@ export interface ShadowSuggestionRequest {
   stale_if_error_seconds?: number;
   canary_sample_rate?: number;
   max_drift_rate?: number;
+  cache_key_headers?: string[];
+  include_request_body?: boolean;
+  cache_key_body_fields?: string[];
 }
 
 export interface CreateRuleRequest {
@@ -267,6 +277,8 @@ export interface CreateRuleRequest {
   path_pattern: string;
   route_template?: string;
   cache_key_headers?: string[];
+  include_request_body?: boolean;
+  cache_key_body_fields?: string[];
   ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds?: number;
@@ -284,6 +296,8 @@ export interface UpdateRuleRequest {
   canary_sample_rate?: number;
   max_drift_rate?: number;
   cache_key_headers?: string[];
+  include_request_body?: boolean;
+  cache_key_body_fields?: string[];
   status_reason?: string;
 }
 

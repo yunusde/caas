@@ -215,9 +215,9 @@ export function LiveRulesPage({
       <div className="card flex flex-wrap items-center justify-between gap-3 p-3">
         <div className="flex items-center gap-1.5">
           {[
-            { id: 'active' as const, label: 'All Live & Paused', count: liveCount + pausedCount },
+            { id: 'active' as const, label: 'All Live & Proxy', count: liveCount + pausedCount },
             { id: 'live' as const, label: 'Live', count: liveCount },
-            { id: 'paused' as const, label: 'Paused', count: pausedCount },
+            { id: 'paused' as const, label: 'Proxy', count: pausedCount },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -250,7 +250,7 @@ export function LiveRulesPage({
 
       {activeRules.length === 0 ? (
         <EmptyState
-          title="No Live or Paused Rules"
+          title="No Live or Proxy Rules"
           description="Promote a validated Shadow rule to Live, or create a manual caching rule directly to start offloading upstream services."
           icon={Radio}
           action={
@@ -356,10 +356,10 @@ export function LiveRulesPage({
                           disabled={Boolean(busy)}
                           onClick={() => setRollbackRule(rule)}
                           className="btn-amber"
-                          title="Pause or rollback with an audit reason"
+                          title="Switch to Proxy or rollback with an audit reason"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          Rollback / Pause
+                          Rollback / Proxy
                         </button>
                       </>
                     ) : (
@@ -581,6 +581,13 @@ export function LiveRulesPage({
                     {rule.cache_key_headers && rule.cache_key_headers.length > 0 && (
                       <span>Vary: {rule.cache_key_headers.join(', ')}</span>
                     )}
+                    {rule.include_request_body === false ? (
+                      <span>Body: ignored</span>
+                    ) : rule.cache_key_body_fields && rule.cache_key_body_fields.length > 0 ? (
+                      <span>Body: {rule.cache_key_body_fields.join(', ')}</span>
+                    ) : rule.method !== 'GET' && rule.method !== 'HEAD' ? (
+                      <span>Body: canonical hash</span>
+                    ) : null}
                     {rule.status_reason && (
                       <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50/80 px-1.5 py-0.5 font-sans text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400" title={rule.status_reason}>
                         <span>{describeStatusReason(rule.status_reason).title}</span>

@@ -10,6 +10,7 @@ import {
 } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { formatDuration, formatLatency, formatNumber } from '../utils/format';
+import { computeRequiredShadowSamples, useShadowReadinessConfig } from '../utils/shadowReadiness';
 
 interface EndpointsPageProps {
   endpoints: EndpointProfile[];
@@ -22,6 +23,7 @@ export function EndpointsPage({ endpoints, loading, onInspectEndpoint }: Endpoin
   const [serviceFilter, setServiceFilter] = useState('');
   const [safetyFilter, setSafetyFilter] = useState<AuthSafety | ''>('');
   const [eligibilityFilter, setEligibilityFilter] = useState<'all' | 'eligible' | 'blocked'>('all');
+  const { config: readinessConfig } = useShadowReadinessConfig();
 
   const services = useMemo(
     () => Array.from(new Set(endpoints.map((e) => e.service_id))).sort(),
@@ -216,12 +218,20 @@ export function EndpointsPage({ endpoints, loading, onInspectEndpoint }: Endpoin
                                 : 'Explicit no-cache / Set-Cookie'
                             }
                           />
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300/90">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Cache-eligible
-                          </span>
-                        )}
+                        ) : (() => {
+                          const req = computeRequiredShadowSamples(ep.requests_per_minute, 0, readinessConfig);
+                          return (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300/90">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Cache-eligible
+                              </span>
+                              <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                Promote target: ≥{formatNumber(req.requiredSamples)} samples
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="px-3 py-3 text-right font-mono text-slate-800 dark:text-slate-200">

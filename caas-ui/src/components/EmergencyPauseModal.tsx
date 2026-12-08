@@ -68,15 +68,15 @@ export function EmergencyPauseModal({
       });
       notify(
         'info',
-        `Emergency Pause Complete (v${res.ruleset_version})`,
-        `Paused ${res.paused_count} active rule${res.paused_count === 1 ? '' : 's'} (${res.live_paused} live, ${res.shadow_paused} shadow). All proxies now bypass cache.`,
+        `Emergency Proxy-All Complete (v${res.ruleset_version})`,
+        `Switched ${res.paused_count} active rule${res.paused_count === 1 ? '' : 's'} (${res.live_paused} live, ${res.shadow_paused} shadow) to Proxy mode. All proxies now bypass cache.`,
       );
       onPaused();
       onClose();
     } catch (err) {
       notify(
         'error',
-        'Emergency pause failed',
+        'Emergency proxy-all failed',
         err instanceof Error ? err.message : undefined,
       );
     } finally {
@@ -94,7 +94,7 @@ export function EmergencyPauseModal({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-rose-950 dark:text-rose-100">
-                Emergency Pause All Rules
+                Emergency Proxy All Rules
               </h2>
               <p className="text-[11px] text-rose-700/85 dark:text-rose-200/80">
                 Immediate cache kill-switch synced to all connected proxies
@@ -117,7 +117,7 @@ export function EmergencyPauseModal({
             {totalToPause === 1 ? 'rule' : 'rules'} (
             <strong className="font-mono">{liveToPause} live</strong>,{' '}
             <strong className="font-mono">{shadowToPause} shadow</strong>) to{' '}
-            <strong className="font-mono">paused</strong>. Proxies will bypass
+            <strong className="font-mono">proxy</strong>. Proxies will bypass
             cache and forward all traffic directly to upstream services until
             rules are individually re-enabled.
           </div>
@@ -167,7 +167,7 @@ export function EmergencyPauseModal({
               ) : (
                 <OctagonX className="h-3.5 w-3.5" />
               )}
-              Pause {totalToPause} Active {totalToPause === 1 ? 'Rule' : 'Rules'}
+              Proxy {totalToPause} Active {totalToPause === 1 ? 'Rule' : 'Rules'}
             </button>
           </div>
         </form>

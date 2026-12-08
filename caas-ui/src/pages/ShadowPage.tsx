@@ -8,21 +8,29 @@ import {
   Pencil,
   RefreshCw,
   Rocket,
+  RotateCcw,
+  SlidersHorizontal,
   Trash2,
   X,
   XCircle,
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
-import type { CacheRule, RuleWithStats } from '../api/types';
+import type { CacheRule, EndpointProfile, RuleWithStats } from '../api/types';
 import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useToast } from '../context/ToastContext';
 import { describeStatusReason, formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+import {
+  DEFAULT_SHADOW_READINESS_CONFIG,
+  evaluateShadowReadiness,
+  useShadowReadinessConfig,
+} from '../utils/shadowReadiness';
 
 interface ShadowPageProps {
   rules: RuleWithStats[];
+  endpoints?: EndpointProfile[];
   loading: boolean;
   onRefresh: () => Promise<void>;
   onNavigateToSuggestions: () => void;
@@ -31,6 +39,7 @@ interface ShadowPageProps {
 
 export function ShadowPage({
   rules,
+  endpoints = [],
   loading,
   onRefresh,
   onNavigateToSuggestions,
@@ -39,6 +48,9 @@ export function ShadowPage({
   const { notify } = useToast();
   const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showReadinessConfig, setShowReadinessConfig] = useState(false);
+  const { config: readinessConfig, updateConfig: updateReadinessConfig, resetConfig: resetReadinessConfig } =
+    useShadowReadinessConfig();
   const [busyMap, setBusyMap] = useState<Record<string, string>>({});
 
   const shadowRules = useMemo(
@@ -53,6 +65,19 @@ export function ShadowPage({
     [rules],
   );
 
+  const endpointRpmByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ep of endpoints) {
+      map.set(`${ep.service_id}|${ep.method.toUpperCase()}|${ep.route_template}`, ep.requests_per_minute);
+    }
+    return map;
+  }, [endpoints]);
+
+  const getEndpointRpm = (rule: CacheRule): number | undefined => {
+    const key = `${rule.service_id}|${rule.method.toUpperCase()}|${rule.route_template || rule.path_pattern}`;
+    return endpointRpmByKey.get(key);
+  };
+
   const summary = useMemo(() => {
     let matches = 0;
     let mismatches = 0;
@@ -62,8 +87,14 @@ export function ShadowPage({
       matches += r.stats.shadow_match;
       mismatches += r.stats.shadow_mismatch;
       if (r.rule.status_reason) demoted += 1;
-      const samples = r.stats.shadow_match + r.stats.shadow_mismatch;
-      if (samples >= 10 && r.stats.shadow_accuracy >= 0.95) readyCount += 1;
+      if (
+        evaluateShadowReadiness(r.rule, r.stats, {
+          requestsPerMinute: getEndpointRpm(r.rule),
+          config: readinessConfig,
+        }).isReady
+      ) {
+        readyCount += 1;
+      }
     }
     const total = matches + mismatches;
     return {
@@ -72,7 +103,7 @@ export function ShadowPage({
       demoted,
       readyCount,
     };
-  }, [shadowRules]);
+  }, [shadowRules, endpointRpmByKey, readinessConfig]);
 
   const handlePromote = async (r: RuleWithStats) => {
     const id = r.rule.rule_id;
@@ -125,7 +156,7 @@ export function ShadowPage({
       });
       notify(
         'info',
-        'Demoted to Proxy-only (Paused)',
+        'Demoted to Proxy',
         `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now proxying directly to upstream without caching.`,
       );
       await onRefresh();
@@ -167,7 +198,152 @@ export function ShadowPage({
       <SectionHeader
         title="Shadow Validation"
         subtitle="Risk-free dry-run evaluation comparing cached hashes against live upstream responses before promotion."
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowReadinessConfig((v) => !v)}
+            className={`btn-secondary ${showReadinessConfig ? 'ring-1 ring-sky-400 dark:ring-sky-500/60' : ''}`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Readiness Thresholds
+          </button>
+        }
       />
+
+      {showReadinessConfig && (
+        <div className="card space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Promotion Readiness Thresholds
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Required samples = clamp(ceil(TPS × multiplier), min, max). Example at 5 TPS:{' '}
+                <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+                  {formatNumber(
+                    Math.min(
+                      readinessConfig.maxSamples,
+                      Math.max(
+                        readinessConfig.minSamples,
+                        Math.ceil(5 * readinessConfig.tpsMultiplierSeconds),
+                      ),
+                    ),
+                  )}{' '}
+                  samples
+                </span>
+                .
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resetReadinessConfig}
+              className="btn-ghost text-xs"
+              title="Reset thresholds to defaults"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Defaults
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                TPS Multiplier (sec)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={86400}
+                step={30}
+                value={readinessConfig.tpsMultiplierSeconds}
+                onChange={(e) =>
+                  updateReadinessConfig({
+                    tpsMultiplierSeconds: Number(e.target.value),
+                  })
+                }
+                placeholder={String(DEFAULT_SHADOW_READINESS_CONFIG.tpsMultiplierSeconds)}
+                className="input-field w-full font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                Min Samples
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                step={10}
+                value={readinessConfig.minSamples}
+                onChange={(e) =>
+                  updateReadinessConfig({
+                    minSamples: Number(e.target.value),
+                  })
+                }
+                className="input-field w-full font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                Max Samples
+              </label>
+              <input
+                type="number"
+                min={readinessConfig.minSamples}
+                max={1000000}
+                step={500}
+                value={readinessConfig.maxSamples}
+                onChange={(e) =>
+                  updateReadinessConfig({
+                    maxSamples: Number(e.target.value),
+                  })
+                }
+                className="input-field w-full font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                Min Accuracy (%)
+              </label>
+              <input
+                type="number"
+                min={50}
+                max={100}
+                step={0.5}
+                value={readinessConfig.minAccuracyPct}
+                onChange={(e) =>
+                  updateReadinessConfig({
+                    minAccuracyPct: Number(e.target.value),
+                  })
+                }
+                className="input-field w-full font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                Soak Multiplier (×TTL)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                step={0.5}
+                value={readinessConfig.soakTtlMultiplier}
+                onChange={(e) =>
+                  updateReadinessConfig({
+                    soakTtlMultiplier: Number(e.target.value),
+                  })
+                }
+                className="input-field w-full font-mono"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -181,7 +357,11 @@ export function ShadowPage({
         <SummaryCard
           label="Ready to Promote"
           value={String(summary.readyCount)}
-          sub={summary.demoted > 0 ? `${summary.demoted} demoted by circuit breaker` : '≥95% accuracy & ≥10 samples'}
+          sub={
+            summary.demoted > 0
+              ? `${summary.demoted} demoted by circuit breaker`
+              : `≥${readinessConfig.minAccuracyPct}% accuracy, ${readinessConfig.tpsMultiplierSeconds}s×TPS samples & ≥${readinessConfig.soakTtlMultiplier}×TTL soak`
+          }
           tone={summary.demoted > 0 ? 'rose' : 'sky'}
         />
       </div>
@@ -201,16 +381,13 @@ export function ShadowPage({
         <div className="space-y-4">
           {shadowRules.map((item) => {
             const { rule, stats } = item;
-            const totalSamples = stats.shadow_match + stats.shadow_mismatch;
-            const accuracyPct = totalSamples > 0 ? stats.shadow_accuracy * 100 : 0;
+            const readiness = evaluateShadowReadiness(rule, stats, {
+              requestsPerMinute: getEndpointRpm(rule),
+              config: readinessConfig,
+            });
+            const { totalSamples, accuracyPct, isReady: isReadyToPromote, notReadyReason, badgeText } = readiness;
             const busy = busyMap[rule.rule_id];
             const isDemoted = Boolean(rule.status_reason);
-            const hasEnoughSamples = totalSamples >= 10;
-            const hasHighAccuracy = stats.shadow_accuracy >= 0.95;
-            const isReadyToPromote = hasEnoughSamples && hasHighAccuracy;
-            const notReadyReason = !hasEnoughSamples
-              ? `Needs at least 10 shadow samples (${totalSamples}/10 collected)`
-              : `Shadow accuracy is ${accuracyPct.toFixed(1)}% (recommended ≥95%)`;
 
             const barColor =
               totalSamples === 0
@@ -265,7 +442,7 @@ export function ShadowPage({
                         className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
                         title={notReadyReason}
                       >
-                        {!hasEnoughSamples ? `${totalSamples}/10 samples` : `${accuracyPct.toFixed(1)}% < 95%`}
+                        {badgeText}
                       </span>
                     )}
                     <span className="font-mono text-[10px] text-slate-500">v{rule.version}</span>
@@ -287,7 +464,7 @@ export function ShadowPage({
                       disabled={Boolean(busy)}
                       onClick={() => void handleDemoteToProxy(item)}
                       className="btn-amber"
-                      title="Stop shadow validation and pass traffic straight through proxy (Paused)"
+                      title="Stop shadow validation and pass traffic straight through proxy"
                     >
                       {busy === 'pause' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -410,7 +587,24 @@ export function ShadowPage({
                           <span className="text-slate-500 dark:text-slate-400">mismatches</span>
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Total samples: <span className="font-mono text-slate-900 dark:text-slate-200">{formatNumber(totalSamples)}</span>
+                          Samples:{' '}
+                          <span className="font-mono font-medium text-slate-900 dark:text-slate-200">
+                            {formatNumber(totalSamples)} / {formatNumber(readiness.minSamples)}
+                          </span>
+                          {readiness.remainingSamples > 0 ? (
+                            <span className="ml-1.5 font-mono text-amber-600 dark:text-amber-300">
+                              ({formatNumber(readiness.remainingSamples)} more needed)
+                            </span>
+                          ) : (
+                            <span className="ml-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                              (target met)
+                            </span>
+                          )}
+                          {readiness.effectiveTps > 0 && (
+                            <span className="ml-1.5 font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                              @ {readiness.effectiveTps.toFixed(1)} TPS
+                            </span>
+                          )}
                         </span>
                       </div>
                       <span className={`font-mono text-sm font-bold ${accuracyText}`}>
@@ -437,6 +631,9 @@ export function ShadowPage({
                         {rule.enable_background_refresh
                           ? `SWR ${formatDuration(rule.refresh_interval_seconds)}`
                           : 'SWR Off'}
+                      </span>
+                      <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
+                        Soak {formatDuration(readiness.elapsedSoakSeconds)} / {formatDuration(readiness.requiredSoakSeconds)}
                       </span>
                       <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
                         Canary {formatRatePct(rule.canary_sample_rate)} · Max Drift {formatRatePct(rule.max_drift_rate)}

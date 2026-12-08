@@ -43,6 +43,9 @@ interface InlineDraft {
   ttlSeconds: number;
   enableSWR: boolean;
   refreshIntervalSeconds: number;
+  cacheKeyHeadersRaw: string;
+  includeRequestBody: boolean;
+  cacheKeyBodyFieldsRaw: string;
 }
 
 export function SuggestionsPage({
@@ -102,6 +105,9 @@ export function SuggestionsPage({
         enableSWR: s.enable_background_refresh,
         refreshIntervalSeconds:
           s.refresh_interval_seconds || Math.max(1, Math.floor(s.suggested_ttl_seconds * 0.8)),
+        cacheKeyHeadersRaw: (s.cache_key_headers ?? []).join(', '),
+        includeRequestBody: s.include_request_body !== false,
+        cacheKeyBodyFieldsRaw: (s.cache_key_body_fields ?? []).join(', '),
       }
     );
   };
@@ -124,12 +130,24 @@ export function SuggestionsPage({
       ? Math.max(1, Math.min(ttl, Math.round(Number(draft.refreshIntervalSeconds) || Math.floor(ttl * 0.8))))
       : 0;
 
+    const cacheKeyHeaders = draft.cacheKeyHeadersRaw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const cacheKeyBodyFields = draft.cacheKeyBodyFieldsRaw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+
     setBusyMap((prev) => ({ ...prev, [s.id]: 'shadow' }));
     try {
       await api.shadowSuggestion(s.id, {
         ttl_seconds: ttl,
         enable_background_refresh: draft.enableSWR,
         refresh_interval_seconds: refresh,
+        cache_key_headers: cacheKeyHeaders,
+        include_request_body: draft.includeRequestBody,
+        cache_key_body_fields: draft.includeRequestBody ? cacheKeyBodyFields : [],
       });
       notify(
         'success',
@@ -357,6 +375,26 @@ export function SuggestionsPage({
                     />
                   </div>
 
+                  {/* Detected Cache Key Metadata */}
+                  {((s.cache_key_headers && s.cache_key_headers.length > 0) || ep?.has_request_body) && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-medium text-slate-500 dark:text-slate-400">Cache Key:</span>
+                      {ep?.has_request_body && (
+                        <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
+                          Request Body (canonical SHA-256)
+                        </span>
+                      )}
+                      {s.cache_key_headers?.map((hdr) => (
+                        <span
+                          key={hdr}
+                          className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+                        >
+                          Header: {hdr}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Optional LLM Advisor Panel */}
                   {s.advice && (
                     <div className="rounded-xl border border-violet-200 bg-violet-50 p-3.5 dark:border-violet-500/30 dark:bg-violet-950/20">
@@ -427,6 +465,43 @@ export function SuggestionsPage({
                               />
                               <span className="text-[11px] text-slate-500">s</span>
                             </label>
+                          )}
+
+                          <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Vary Headers</span>
+                            <input
+                              type="text"
+                              value={draft.cacheKeyHeadersRaw}
+                              onChange={(e) => updateDraft(s, { cacheKeyHeadersRaw: e.target.value })}
+                              placeholder="Accept-Language, X-Currency"
+                              className="input-field w-44 font-mono"
+                            />
+                          </label>
+
+                          {ep?.has_request_body && (
+                            <>
+                              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.includeRequestBody}
+                                  onChange={(e) => updateDraft(s, { includeRequestBody: e.target.checked })}
+                                  className="h-3.5 w-3.5 rounded border-slate-300 bg-white text-sky-600 focus:ring-sky-500/40 dark:border-slate-600 dark:bg-surface-950 dark:text-sky-500"
+                                />
+                                <span className="text-[11px] font-medium">Key Body</span>
+                              </label>
+                              {draft.includeRequestBody && (
+                                <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Body Fields</span>
+                                  <input
+                                    type="text"
+                                    value={draft.cacheKeyBodyFieldsRaw}
+                                    onChange={(e) => updateDraft(s, { cacheKeyBodyFieldsRaw: e.target.value })}
+                                    placeholder="$.category, $.q"
+                                    className="input-field w-36 font-mono"
+                                  />
+                                </label>
+                              )}
+                            </>
                           )}
                         </div>
 

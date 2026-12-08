@@ -142,8 +142,8 @@ export function describeStatusReason(
       };
     case 'manual_demote_to_proxy':
       return {
-        title: 'Demoted to Proxy-only (Paused)',
-        detail: 'Moved out of Shadow validation into Paused (proxy-only) mode. Requests are forwarded directly to upstream without caching or shadow checks.',
+        title: 'Demoted to Proxy',
+        detail: 'Moved out of Shadow validation into Proxy mode. Requests are forwarded directly to upstream without caching or shadow checks.',
       };
     case 'manual_rollback':
       return {
@@ -152,13 +152,13 @@ export function describeStatusReason(
       };
     case 'emergency_pause_all':
       return {
-        title: 'Paused by Emergency Kill-Switch',
-        detail: 'All active rules were paused during an emergency stop. Proxies are bypassing cache and forwarding traffic directly to upstream.',
+        title: 'Switched to Proxy by Emergency Kill-Switch',
+        detail: 'All active rules were switched to Proxy mode during an emergency stop. Proxies are bypassing cache and forwarding traffic directly to upstream.',
       };
     case 'resume_shadow_validation':
       return {
         title: 'Resumed in Shadow validation',
-        detail: 'Moved from Paused into Shadow mode to re-verify cache accuracy before promoting to Live.',
+        detail: 'Moved from Proxy into Shadow mode to re-verify cache accuracy before promoting to Live.',
       };
     default:
       return {

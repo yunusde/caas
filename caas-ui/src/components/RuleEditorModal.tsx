@@ -38,6 +38,8 @@ export function RuleEditorModal({
   const [canarySamplePct, setCanarySamplePct] = useState('5');
   const [maxDriftPct, setMaxDriftPct] = useState('5');
   const [cacheKeyHeadersRaw, setCacheKeyHeadersRaw] = useState('');
+  const [includeRequestBody, setIncludeRequestBody] = useState(true);
+  const [cacheKeyBodyFieldsRaw, setCacheKeyBodyFieldsRaw] = useState('');
 
   const initialRuleId = initialRule?.rule_id ?? null;
 
@@ -58,6 +60,8 @@ export function RuleEditorModal({
       setCanarySamplePct(String(Number(((initialRule.canary_sample_rate ?? 0.05) * 100).toFixed(1))));
       setMaxDriftPct(String(Number(((initialRule.max_drift_rate ?? 0.05) * 100).toFixed(1))));
       setCacheKeyHeadersRaw((initialRule.cache_key_headers ?? []).join(', '));
+      setIncludeRequestBody(initialRule.include_request_body !== false);
+      setCacheKeyBodyFieldsRaw((initialRule.cache_key_body_fields ?? []).join(', '));
     } else {
       setServiceId(availableServices[0] ?? 'catalog-api');
       setMethod('GET');
@@ -71,6 +75,8 @@ export function RuleEditorModal({
       setCanarySamplePct('5');
       setMaxDriftPct('5');
       setCacheKeyHeadersRaw('');
+      setIncludeRequestBody(true);
+      setCacheKeyBodyFieldsRaw('');
     }
     // Intentionally initialize form state only when the modal opens or switches target rule/mode,
     // not when background polling refreshes props like availableServices or initialRule references.
@@ -92,6 +98,10 @@ export function RuleEditorModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const cacheKeyBodyFields = cacheKeyBodyFieldsRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     setSubmitting(true);
     try {
@@ -108,6 +118,8 @@ export function RuleEditorModal({
           path_pattern: pathPattern.trim(),
           route_template: routeTemplate.trim() || undefined,
           cache_key_headers: cacheKeyHeaders.length > 0 ? cacheKeyHeaders : undefined,
+          include_request_body: includeRequestBody,
+          cache_key_body_fields: includeRequestBody && cacheKeyBodyFields.length > 0 ? cacheKeyBodyFields : undefined,
           ttl_seconds: parsedTtl,
           enable_background_refresh: enableSWR,
           refresh_interval_seconds: parsedRefresh,
@@ -128,6 +140,8 @@ export function RuleEditorModal({
           canary_sample_rate: canaryRate,
           max_drift_rate: maxDriftRate,
           cache_key_headers: cacheKeyHeaders,
+          include_request_body: includeRequestBody,
+          cache_key_body_fields: includeRequestBody ? cacheKeyBodyFields : [],
         };
         saved = await api.updateRule(initialRule.rule_id, payload);
         notify('success', 'Rule updated', `v${saved.rule.version} — TTL ${saved.rule.ttl_seconds}s synced to proxies.`);
@@ -188,8 +202,12 @@ export function RuleEditorModal({
                   <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">HTTP Method *</label>
                   <select value={method} onChange={(e) => setMethod(e.target.value)} className="input-field w-full font-mono">
                     <option value="GET">GET</option>
-                    <option value="HEAD">HEAD</option>
                     <option value="POST">POST</option>
+                    <option value="HEAD">HEAD</option>
+                    <option value="PUT">PUT</option>
+                    <option value="PATCH">PATCH</option>
+                    <option value="DELETE">DELETE</option>
+                    <option value="QUERY">QUERY</option>
                   </select>
                 </div>
               </div>
@@ -238,7 +256,7 @@ export function RuleEditorModal({
                           : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                       }`}
                     >
-                      {p}
+                      {p === 'paused' ? 'proxy' : p}
                     </button>
                   ))}
                 </div>
@@ -345,7 +363,7 @@ export function RuleEditorModal({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-              Vary Cache Key Headers <span className="text-slate-400 dark:text-slate-500">(comma-separated, optional)</span>
+              Vary Cache Key Headers <span className="text-slate-400 dark:text-slate-500">(comma-separated, non-auth headers)</span>
             </label>
             <input
               value={cacheKeyHeadersRaw}
@@ -353,6 +371,48 @@ export function RuleEditorModal({
               placeholder="Accept-Language, X-Currency"
               className="input-field w-full font-mono"
             />
+            <p className="mt-1 text-[10px] text-slate-500">
+              Sensitive auth headers (Authorization, Cookie, X-Api-Key) are forbidden in shared cache keys.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-surface-850/80 p-3 dark:border-slate-800 dark:bg-surface-950/70">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">Include Request Body in Cache Key</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Canonical JSON hash (or raw bytes) for POST/RPC queries; empty bodies have no effect
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeRequestBody}
+                onClick={() => setIncludeRequestBody((v) => !v)}
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                  includeRequestBody ? 'bg-sky-600 dark:bg-sky-500' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    includeRequestBody ? 'translate-x-4' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+            {includeRequestBody && (
+              <div className="mt-3">
+                <label className="mb-1 block text-[11px] text-slate-600 dark:text-slate-400">
+                  Body JSONPath Subset <span className="text-slate-400 dark:text-slate-500">(optional; empty = full canonical body)</span>
+                </label>
+                <input
+                  value={cacheKeyBodyFieldsRaw}
+                  onChange={(e) => setCacheKeyBodyFieldsRaw(e.target.value)}
+                  placeholder="$.category, $.query, $.filters.page"
+                  className="input-field w-full font-mono"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">

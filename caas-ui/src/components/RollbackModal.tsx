@@ -32,9 +32,10 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
         target_phase: targetPhase,
         reason: reason.trim() || undefined,
       });
+      const phaseLabel = targetPhase === 'paused' ? 'proxy' : targetPhase;
       notify(
         'info',
-        `Rule rolled back to ${targetPhase}`,
+        `Rule rolled back to ${phaseLabel}`,
         `${rule.method} ${rule.route_template || rule.path_pattern} is no longer serving cached responses.`,
       );
       onRolledBack(updated);
@@ -93,8 +94,8 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
                     : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                 }`}
               >
-                <p className="text-xs font-semibold">Paused</p>
-                <p className="mt-0.5 text-[10px] opacity-80">Disable caching completely</p>
+                <p className="text-xs font-semibold">Proxy</p>
+                <p className="mt-0.5 text-[10px] opacity-80">Forward directly to upstream (no cache)</p>
               </button>
             </div>
           </div>

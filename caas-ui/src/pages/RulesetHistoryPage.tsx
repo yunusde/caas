@@ -79,7 +79,7 @@ const ACTION_META: Record<
     dotClass: 'bg-rose-500',
   },
   emergency_pause_all: {
-    label: 'Emergency Pause All',
+    label: 'Emergency Proxy All',
     icon: ShieldAlert,
     badgeClass:
       'border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-500/50 dark:bg-rose-500/20 dark:text-rose-200',
@@ -110,6 +110,8 @@ const FIELD_LABELS: Record<string, string> = {
   canary_sample_rate: 'Canary Rate',
   max_drift_rate: 'Max Drift',
   cache_key_headers: 'Vary Headers',
+  include_request_body: 'Key Request Body',
+  cache_key_body_fields: 'Body Fields',
   purge_epoch: 'Purge Epoch',
   status_reason: 'Status Reason',
   upstream: 'Upstream',

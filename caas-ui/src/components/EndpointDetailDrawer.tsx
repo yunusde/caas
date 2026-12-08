@@ -55,6 +55,7 @@ import {
   formatRelativeTime,
   formatTimeSaved,
 } from '../utils/format';
+import { evaluateShadowReadiness, useShadowReadinessConfig } from '../utils/shadowReadiness';
 import {
   AuthSafetyBadge,
   BlockReasonBadge,
@@ -86,6 +87,7 @@ export function EndpointDetailDrawer({
   const [error, setError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [tab, setTab] = useState<DrawerTab>('overview');
+  const { config: readinessConfig } = useShadowReadinessConfig();
 
   const loadDetail = useCallback(async (id: string, silent = false) => {
     if (silent) {
@@ -284,7 +286,7 @@ export function EndpointDetailDrawer({
       });
       notify(
         'info',
-        'Demoted to Proxy-only (Paused)',
+        'Demoted to Proxy',
         `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`,
       );
       await loadDetail(endpointId, true);
@@ -352,6 +354,23 @@ export function EndpointDetailDrawer({
                   First seen {formatRelativeTime(ep.first_seen)} · Last seen {formatRelativeTime(ep.last_seen)} ·{' '}
                   {formatNumber(ep.total_requests)} total observations ({ep.requests_per_minute.toFixed(1)} req/min)
                 </p>
+              )}
+              {ep && (ep.has_request_body || (ep.detected_vary_headers && ep.detected_vary_headers.length > 0)) && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                  {ep.has_request_body && (
+                    <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
+                      Body Keyed
+                    </span>
+                  )}
+                  {ep.detected_vary_headers?.map((h) => (
+                    <span
+                      key={h}
+                      className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+                    >
+                      Vary: {h}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
             <div className="flex items-center gap-1.5">
@@ -836,15 +855,13 @@ export function EndpointDetailDrawer({
 
               {/* Linked Active Rule */}
               {ruleWithStats && (() => {
-                const shadowSamples = ruleWithStats.stats.shadow_match + ruleWithStats.stats.shadow_mismatch;
-                const shadowAccuracyPct = shadowSamples > 0 ? ruleWithStats.stats.shadow_accuracy * 100 : 0;
                 const isShadow = ruleWithStats.rule.phase === 'shadow';
-                const hasEnoughSamples = shadowSamples >= 10;
-                const hasHighAccuracy = ruleWithStats.stats.shadow_accuracy >= 0.95;
-                const isReadyToPromote = !isShadow || (hasEnoughSamples && hasHighAccuracy);
-                const notReadyReason = !hasEnoughSamples
-                  ? `Needs at least 10 shadow samples (${shadowSamples}/10 collected)`
-                  : `Shadow accuracy is ${shadowAccuracyPct.toFixed(1)}% (recommended ≥95%)`;
+                const readiness = evaluateShadowReadiness(ruleWithStats.rule, ruleWithStats.stats, {
+                  requestsPerMinute: ep?.requests_per_minute,
+                  config: readinessConfig,
+                });
+                const isReadyToPromote = !isShadow || readiness.isReady;
+                const notReadyReason = readiness.notReadyReason;
 
                 return (
                 <div className="card p-4">
@@ -865,7 +882,7 @@ export function EndpointDetailDrawer({
                             className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
                             title={notReadyReason}
                           >
-                            {!hasEnoughSamples ? `${shadowSamples}/10 samples` : `${shadowAccuracyPct.toFixed(1)}% < 95%`}
+                            {readiness.badgeText}
                           </span>
                         )
                       )}
@@ -877,7 +894,7 @@ export function EndpointDetailDrawer({
                           disabled={busyAction !== null}
                           onClick={handleDemoteToProxy}
                           className="btn-amber !py-1 text-[11px]"
-                          title="Stop shadow validation and proxy directly to upstream (Paused)"
+                          title="Stop shadow validation and proxy directly to upstream"
                         >
                           {busyAction === 'pause' ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -967,7 +984,11 @@ export function EndpointDetailDrawer({
                     <MetricTile
                       label="Shadow Accuracy"
                       value={formatRatePct(ruleWithStats.stats.shadow_accuracy)}
-                      sub={`${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗`}
+                      sub={
+                        isShadow
+                          ? `${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗ · ${formatNumber(readiness.totalSamples)}/${formatNumber(readiness.minSamples)} (${readiness.remainingSamples > 0 ? `${formatNumber(readiness.remainingSamples)} needed` : 'target met'})`
+                          : `${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗`
+                      }
                     />
                     <MetricTile
                       label="Live Hit Rate"

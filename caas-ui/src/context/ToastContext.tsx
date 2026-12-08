@@ -1,17 +1,29 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
-export type ToastKind = 'success' | 'error' | 'info';
+export type ToastKind = 'success' | 'error' | 'warning' | 'info';
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  /** Auto-dismiss delay in milliseconds. Set to 0 to keep visible until manually dismissed. */
+  durationMs?: number;
+  action?: ToastAction;
+}
 
 interface ToastItem {
   id: number;
   kind: ToastKind;
   title: string;
   description?: string;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  notify: (kind: ToastKind, title: string, description?: string) => void;
+  notify: (kind: ToastKind, title: string, description?: string, options?: ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -26,12 +38,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const notify = useCallback(
-    (kind: ToastKind, title: string, description?: string) => {
+    (kind: ToastKind, title: string, description?: string, options?: ToastOptions) => {
       const id = nextToastId++;
-      setToasts((prev) => [...prev.slice(-4), { id, kind, title, description }]);
-      window.setTimeout(() => {
-        dismiss(id);
-      }, 4500);
+      setToasts((prev) => [...prev.slice(-4), { id, kind, title, description, action: options?.action }]);
+      const duration = options?.durationMs ?? (kind === 'error' ? 8000 : kind === 'warning' ? 6500 : 4500);
+      if (duration > 0) {
+        window.setTimeout(() => {
+          dismiss(id);
+        }, duration);
+      }
     },
     [dismiss],
   );
@@ -49,7 +64,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               ? 'border-emerald-300 bg-white/95 text-emerald-950 dark:border-emerald-500/40 dark:bg-surface-900/95 dark:text-emerald-100'
               : toast.kind === 'error'
                 ? 'border-rose-300 bg-white/95 text-rose-950 dark:border-rose-500/40 dark:bg-surface-900/95 dark:text-rose-100'
-                : 'border-sky-300 bg-white/95 text-sky-950 dark:border-sky-500/40 dark:bg-surface-900/95 dark:text-sky-100';
+                : toast.kind === 'warning'
+                  ? 'border-amber-300 bg-white/95 text-amber-950 dark:border-amber-500/40 dark:bg-surface-900/95 dark:text-amber-100'
+                  : 'border-sky-300 bg-white/95 text-sky-950 dark:border-sky-500/40 dark:bg-surface-900/95 dark:text-sky-100';
+
+          const actionStyles =
+            toast.kind === 'success'
+              ? 'text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-500/20'
+              : toast.kind === 'error'
+                ? 'text-rose-700 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-500/20'
+                : toast.kind === 'warning'
+                  ? 'text-amber-800 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-500/20'
+                  : 'text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-500/20';
 
           return (
             <div
@@ -58,11 +84,24 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             >
               {toast.kind === 'success' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
               {toast.kind === 'error' && <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />}
+              {toast.kind === 'warning' && <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />}
               {toast.kind === 'info' && <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />}
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold leading-5">{toast.title}</p>
                 {toast.description && (
                   <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300/90">{toast.description}</p>
+                )}
+                {toast.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.action?.onClick();
+                      dismiss(toast.id);
+                    }}
+                    className={`mt-1.5 inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${actionStyles}`}
+                  >
+                    {toast.action.label} →
+                  </button>
                 )}
               </div>
               <button

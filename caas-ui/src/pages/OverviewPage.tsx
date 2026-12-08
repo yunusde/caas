@@ -51,7 +51,7 @@ import {
   formatTimeSaved,
 } from '../utils/format';
 
-export type NavTab = 'overview' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'proxies' | 'history';
+export type NavTab = 'overview' | 'flow' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'proxies' | 'history';
 
 export interface OverviewTrendPoint {
   time: string;
@@ -221,7 +221,7 @@ export function OverviewPage({
       { name: 'Live Rules', value: live, color: '#10b981' },
       { name: 'Shadow Rules', value: shadow, color: '#6366f1' },
       { name: 'Pending Suggestions', value: pending, color: '#0ea5e9' },
-      { name: 'Paused Rules', value: paused, color: '#64748b' },
+      { name: 'Proxy Rules', value: paused, color: '#64748b' },
       { name: 'Blocked Endpoints', value: blocked, color: '#f43f5e' },
     ].filter((d) => d.value > 0);
   }, [overview, rules, endpoints]);
