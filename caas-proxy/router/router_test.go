@@ -225,3 +225,27 @@ func TestRouterInvalidUpstreamURL(t *testing.T) {
 		t.Fatalf("expected error for invalid static route upstream")
 	}
 }
+
+func TestRouterBareHostPortForwardsAllPaths(t *testing.T) {
+	r, err := NewRouter("demo-api", "localhost:3000", nil)
+	if err != nil {
+		t.Fatalf("expected bare host:port default_upstream to succeed: %v", err)
+	}
+	for _, p := range []string{"/catalog/config", "/users/me", "/live/ticker", "/auth/session"} {
+		res, ok := r.Resolve(httptest.NewRequest(http.MethodGet, "http://localhost:8080"+p, nil))
+		if !ok || res.ServiceID != "demo-api" || res.Target.String() != "http://localhost:3000" || res.ForwardPath != p {
+			t.Fatalf("path %s: unexpected resolve result ok=%v res=%+v", p, ok, res)
+		}
+	}
+
+	// Dynamic catch-all route with only host:port (no path_prefix, no host) forwards all paths.
+	if err := r.UpdateDynamicRoutes([]schemas.ServiceRoute{
+		{ServiceID: "backend-api", Upstream: "backend.internal:8081"},
+	}); err != nil {
+		t.Fatalf("expected bare host:port dynamic route to succeed: %v", err)
+	}
+	res, ok := r.Resolve(httptest.NewRequest(http.MethodPost, "http://localhost:8080/any/arbitrary/path", nil))
+	if !ok || res.ServiceID != "backend-api" || res.Target.String() != "http://backend.internal:8081" || res.ForwardPath != "/any/arbitrary/path" {
+		t.Fatalf("unexpected catch-all resolve result ok=%v res=%+v", ok, res)
+	}
+}

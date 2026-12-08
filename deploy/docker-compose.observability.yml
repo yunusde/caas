@@ -1,4 +1,11 @@
 services:
+  httpbin:
+    image: kennethreitz/httpbin
+    platform: linux/amd64
+    ports:
+      - "3003:80"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:latest
     ports:

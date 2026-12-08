@@ -223,12 +223,19 @@ func matchPathPrefix(reqPath, prefix string) bool {
 }
 
 func parseUpstreamURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, fmt.Errorf("upstream address cannot be empty")
+	}
+	if !strings.Contains(trimmed, "://") && strings.Contains(trimmed, ":") {
+		trimmed = "http://" + trimmed
+	}
+	u, err := url.Parse(trimmed)
 	if err != nil {
 		return nil, err
 	}
-	if u.Scheme == "" || u.Host == "" {
-		return nil, fmt.Errorf("upstream URL must include scheme and host")
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("upstream must be a valid host:port or http(s):// URL")
 	}
 	return u, nil
 }

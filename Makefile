@@ -59,6 +59,7 @@ up-docker: ## Build and start lightweight Docker stack
 	@echo "  Proxy:         http://localhost:8080  (admin: http://localhost:9090)"
 	@echo "  Control Plane: http://localhost:8085"
 	@echo "  Demo Upstream: http://localhost:3000"
+	@echo "  HTTPBin:       http://localhost:3003  (in-network: http://httpbin:80)"
 	@echo "  Prometheus:    http://localhost:9091"
 	@echo "  Grafana:       http://localhost:3002"
 
@@ -90,6 +91,7 @@ up-docker-full: ## Build and start full Docker stack (+ Redis, Kafka, Postgres)
 	@echo "  Proxy:         http://localhost:8080  (admin: http://localhost:9090)"
 	@echo "  Control Plane: http://localhost:8085"
 	@echo "  Demo Upstream: http://localhost:3000"
+	@echo "  HTTPBin:       http://localhost:3003  (in-network: http://httpbin:80)"
 	@echo "  Prometheus:    http://localhost:9091"
 	@echo "  Grafana:       http://localhost:3002"
 	@echo "  Redis:         localhost:6379"
@@ -127,7 +129,7 @@ up-local: build-local ## Start Prometheus & Grafana in Docker and run apps local
 	@mkdir -p $(LOCAL_DIR)
 	$(COMPOSE_OBS) up -d
 	@set -e; \
-	for svc in demo-upstream caas-cp caas-proxy caas-ui; do \
+	for svc in demo-upstream httpbin caas-cp caas-proxy caas-ui; do \
 		if [ -f "$(LOCAL_DIR)/$$svc.pid" ] && kill -0 "$$(cat $(LOCAL_DIR)/$$svc.pid)" 2>/dev/null; then \
 			echo "$$svc is already running (PID $$(cat $(LOCAL_DIR)/$$svc.pid)). Run 'make down-local' first."; \
 			exit 1; \
@@ -144,6 +146,7 @@ up-local: build-local ## Start Prometheus & Grafana in Docker and run apps local
 	@echo "  Proxy (local):         http://localhost:8080  (admin: http://localhost:9090)"
 	@echo "  Control Plane (local): http://localhost:8085"
 	@echo "  Demo Upstream (local): http://localhost:3000"
+	@echo "  HTTPBin (docker):      http://localhost:3003"
 	@echo "  Prometheus (docker):   http://localhost:9091"
 	@echo "  Grafana (docker):      http://localhost:3002"
 	@echo ""
