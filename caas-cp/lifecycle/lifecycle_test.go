@@ -563,3 +563,111 @@ func TestOverviewCacheBenefitsRealizedAndPotential(t *testing.T) {
 		t.Fatalf("expected PotentialTimeSavedMSPerMin=23000.0, got %v", b.PotentialTimeSavedMSPerMin)
 	}
 }
+
+func TestHideAndUnhideEndpointKeepsProxy(t *testing.T) {
+	ctx := context.Background()
+	repo, err := store.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer repo.Close()
+	if err := repo.Init(ctx); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	mgr := NewManager(repo, config.CircuitBreakerConfig{})
+	now := time.Now().UTC()
+
+	ep := schemas.EndpointProfile{
+		ID: "ep_hide_1", ServiceID: "catalog-api", Method: "GET", RouteTemplate: "/health",
+		TotalRequests: 100, RequestsPerMinute: 10, AuthSafety: schemas.AuthSafetyPublic,
+		FirstSeen: now, LastSeen: now,
+	}
+	if err := repo.UpsertEndpoint(ctx, ep); err != nil {
+		t.Fatalf("UpsertEndpoint: %v", err)
+	}
+
+	// Create a live rule and a pending suggestion for this endpoint.
+	created, err := mgr.CreateRule(ctx, schemas.CreateRuleRequest{
+		ServiceID: "catalog-api", Method: "GET", PathPattern: "/health", RouteTemplate: "/health",
+		TTLSeconds: 30, Phase: schemas.PhaseLive,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	if err := repo.UpsertSuggestion(ctx, schemas.Suggestion{
+		ID: "sug_hide_1", EndpointID: ep.ID, ServiceID: ep.ServiceID, Method: ep.Method,
+		RouteTemplate: ep.RouteTemplate, PathPattern: ep.RouteTemplate,
+		SuggestedTTLSeconds: 30, ConfidenceScore: 80, AuthSafety: schemas.AuthSafetyPublic,
+		Status: schemas.SuggestionPending, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertSuggestion: %v", err)
+	}
+
+	// Hide & keep proxy.
+	hideTrue := true
+	updated, err := mgr.UpdateEndpoint(ctx, ep.ID, schemas.UpdateEndpointRequest{Hidden: &hideTrue})
+	if err != nil {
+		t.Fatalf("UpdateEndpoint(hide=true): %v", err)
+	}
+	if !updated.Hidden {
+		t.Fatalf("expected Hidden=true")
+	}
+
+	// Active rule must be paused (Proxy mode).
+	rule, err := repo.GetRule(ctx, created.Rule.RuleID)
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if rule.Phase != schemas.PhasePaused || rule.StatusReason != "endpoint_hidden" {
+		t.Fatalf("expected paused rule with reason endpoint_hidden, got phase=%s reason=%s", rule.Phase, rule.StatusReason)
+	}
+
+	// Pending suggestion must be dismissed.
+	sug, err := repo.GetSuggestion(ctx, "sug_hide_1")
+	if err != nil {
+		t.Fatalf("GetSuggestion: %v", err)
+	}
+	if sug.Status != schemas.SuggestionDismissed {
+		t.Fatalf("expected suggestion status dismissed, got %s", sug.Status)
+	}
+
+	// Subsequent UpsertEndpoint (from new proxied traffic) must preserve hidden=true.
+	ep.TotalRequests = 150
+	if err := repo.UpsertEndpoint(ctx, ep); err != nil {
+		t.Fatalf("UpsertEndpoint after hide: %v", err)
+	}
+	persisted, err := repo.GetEndpoint(ctx, ep.ID)
+	if err != nil {
+		t.Fatalf("GetEndpoint: %v", err)
+	}
+	if !persisted.Hidden || persisted.TotalRequests != 150 {
+		t.Fatalf("expected Hidden=true and TotalRequests=150, got hidden=%v total=%d", persisted.Hidden, persisted.TotalRequests)
+	}
+
+	// Overview should exclude hidden endpoints from DiscoveredEndpoints.
+	ov, err := mgr.Overview(ctx)
+	if err != nil {
+		t.Fatalf("Overview: %v", err)
+	}
+	if ov.DiscoveredEndpoints != 0 {
+		t.Fatalf("expected DiscoveredEndpoints=0 while hidden, got %d", ov.DiscoveredEndpoints)
+	}
+
+	// Unhide restores visibility and pending suggestion.
+	hideFalse := false
+	restored, err := mgr.UpdateEndpoint(ctx, ep.ID, schemas.UpdateEndpointRequest{Hidden: &hideFalse})
+	if err != nil {
+		t.Fatalf("UpdateEndpoint(hide=false): %v", err)
+	}
+	if restored.Hidden {
+		t.Fatalf("expected Hidden=false after unhide")
+	}
+	sugAfter, err := repo.GetSuggestion(ctx, "sug_hide_1")
+	if err != nil {
+		t.Fatalf("GetSuggestion after unhide: %v", err)
+	}
+	if sugAfter.Status != schemas.SuggestionPending {
+		t.Fatalf("expected suggestion restored to pending, got %s", sugAfter.Status)
+	}
+}

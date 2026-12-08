@@ -10,7 +10,9 @@ import type {
   ServiceRoute,
 } from '../api/types';
 import type { NavTab } from '../pages/OverviewPage';
+import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import type { TranslationKey } from '../i18n';
 import { formatBytes, formatDuration, formatLatency, formatNumber, formatRatePct } from '../utils/format';
 
 type FlowMode = 'live-data' | 'proxy' | 'discovery' | 'shadow' | 'live' | 'post';
@@ -32,65 +34,65 @@ interface WalkthroughStep {
   from: string;
   to: string;
   tone: 'sky' | 'emerald' | 'amber' | 'indigo';
-  label: string;
+  labelKey: TranslationKey;
 }
 
 const WALKTHROUGH_SCENARIOS: Record<Exclude<FlowMode, 'live-data'>, { badge: string; steps: WalkthroughStep[] }> = {
   proxy: {
     badge: 'X-CaaS-Cache: PROXY-BYPASS',
     steps: [
-      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', label: 'Client sends request (excluded route, no-store, or Proxy Bypass Mode active)' },
-      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'amber', label: 'caas-proxy skips L1/L2 cache reads & writes and forwards straight to Upstream' },
-      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', label: 'Upstream returns live response (e.g. Set-Cookie / Cache-Control: private, no-store)' },
-      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', label: 'Response returned untouched to Client (X-CaaS-Cache: PROXY-BYPASS / EXCLUDED)' },
+      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', labelKey: 'flow.walk.proxy.0' },
+      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'amber', labelKey: 'flow.walk.proxy.1' },
+      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.proxy.2' },
+      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', labelKey: 'flow.walk.proxy.3' },
     ],
   },
   discovery: {
     badge: 'X-CaaS-Cache: BYPASS',
     steps: [
-      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', label: 'Client sends GET/POST request to caas-proxy' },
-      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'sky', label: 'No matching rule — proxy forwards directly to Upstream API' },
-      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', label: 'Upstream returns 200 OK; proxy hashes body & captures Vary header' },
-      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', label: 'Untouched response returned to Client (BYPASS)' },
-      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'indigo', label: 'Async TrafficEvent (hashes + auth fingerprint, no raw secrets) → Analyzer' },
-      { edge: 'e-cp-ui', from: 'n-cp', to: 'n-ui', tone: 'indigo', label: 'Analyzer verifies Auth-Safety, detects Vary/body fields & surfaces Suggestion' },
+      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', labelKey: 'flow.walk.discovery.0' },
+      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'sky', labelKey: 'flow.walk.discovery.1' },
+      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.discovery.2' },
+      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', labelKey: 'flow.walk.discovery.3' },
+      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'indigo', labelKey: 'flow.walk.discovery.4' },
+      { edge: 'e-cp-ui', from: 'n-cp', to: 'n-ui', tone: 'indigo', labelKey: 'flow.walk.discovery.5' },
     ],
   },
   shadow: {
     badge: 'X-CaaS-Cache: SHADOW',
     steps: [
-      { edge: 'e-ui-cp', from: 'n-ui', to: 'n-cp', tone: 'indigo', label: 'Operator starts Shadow validation from Suggestions Inbox' },
-      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'indigo', label: 'caas-cp pushes Shadow rule to connected proxies via SSE' },
-      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', label: 'Client request matches Shadow rule; proxy builds deterministic cache key' },
-      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'sky', label: 'Proxy checks Shadow cache entry while still calling Upstream' },
-      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'sky', label: 'Proxy fetches live response from Upstream (zero risk to client)' },
-      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', label: 'Upstream response returns to proxy; BodyHash compared against Shadow cache' },
-      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', label: 'Client receives untouched live Upstream response (X-CaaS-Cache: SHADOW)' },
-      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'emerald', label: 'Shadow match/mismatch telemetry converges accuracy in caas-cp' },
+      { edge: 'e-ui-cp', from: 'n-ui', to: 'n-cp', tone: 'indigo', labelKey: 'flow.walk.shadow.0' },
+      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'indigo', labelKey: 'flow.walk.shadow.1' },
+      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', labelKey: 'flow.walk.shadow.2' },
+      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'sky', labelKey: 'flow.walk.shadow.3' },
+      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'sky', labelKey: 'flow.walk.shadow.4' },
+      { edge: 'e-upstream-proxy', from: 'n-upstream', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.shadow.5' },
+      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', labelKey: 'flow.walk.shadow.6' },
+      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'emerald', labelKey: 'flow.walk.shadow.7' },
     ],
   },
   live: {
     badge: 'X-CaaS-Cache: HIT-L1',
     steps: [
-      { edge: 'e-ui-cp', from: 'n-ui', to: 'n-cp', tone: 'emerald', label: 'Operator promotes validated rule to Live; ruleset version increments' },
-      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'emerald', label: 'SSE push activates Live caching rule on all connected proxies' },
-      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', label: 'Client request arrives at caas-proxy and matches Live rule' },
-      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'emerald', label: 'Cache lookup hits L1 RAM (or L2 Redis) — Upstream bypassed!' },
-      { edge: 'e-cache-proxy', from: 'n-cache', to: 'n-proxy', tone: 'emerald', label: 'Cached response returned in sub-millisecond time' },
-      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', label: 'Instant HIT-L1 served to Client' },
-      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'amber', label: 'Async SWR refresh & low-rate Canary probe verify upstream freshness' },
-      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'amber', label: 'Canary drift telemetry → caas-cp (auto-demotes on drift > threshold)' },
+      { edge: 'e-ui-cp', from: 'n-ui', to: 'n-cp', tone: 'emerald', labelKey: 'flow.walk.live.0' },
+      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.live.1' },
+      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', labelKey: 'flow.walk.live.2' },
+      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'emerald', labelKey: 'flow.walk.live.3' },
+      { edge: 'e-cache-proxy', from: 'n-cache', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.live.4' },
+      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', labelKey: 'flow.walk.live.5' },
+      { edge: 'e-proxy-upstream', from: 'n-proxy', to: 'n-upstream', tone: 'amber', labelKey: 'flow.walk.live.6' },
+      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'amber', labelKey: 'flow.walk.live.7' },
     ],
   },
   post: {
     badge: 'POST + Body Fields + Vary',
     steps: [
-      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', label: 'POST request with JSON body + Accept-Language / X-Currency headers' },
-      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'indigo', label: 'Analyzer excludes volatile fields (request_id/timestamp) & detects Vary headers' },
-      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'indigo', label: 'Rule synced via SSE with cache_key_body_fields & non-auth cache_key_headers' },
-      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'emerald', label: 'Canonical JSON subset + Vary headers hash to identical cache key' },
-      { edge: 'e-cache-proxy', from: 'n-cache', to: 'n-proxy', tone: 'emerald', label: 'L1/L2 HIT returned safely across verified shared_behind_auth users' },
-      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', label: 'Cached POST response served to Client (HIT-L1)' },
+      { edge: 'e-client-proxy', from: 'n-client', to: 'n-proxy', tone: 'sky', labelKey: 'flow.walk.post.0' },
+      { edge: 'e-proxy-cp', from: 'n-proxy', to: 'n-cp', tone: 'indigo', labelKey: 'flow.walk.post.1' },
+      { edge: 'e-cp-proxy', from: 'n-cp', to: 'n-proxy', tone: 'indigo', labelKey: 'flow.walk.post.2' },
+      { edge: 'e-proxy-cache', from: 'n-proxy', to: 'n-cache', tone: 'emerald', labelKey: 'flow.walk.post.3' },
+      { edge: 'e-cache-proxy', from: 'n-cache', to: 'n-proxy', tone: 'emerald', labelKey: 'flow.walk.post.4' },
+      { edge: 'e-proxy-client', from: 'n-proxy', to: 'n-client', tone: 'emerald', labelKey: 'flow.walk.post.5' },
     ],
   },
 };
@@ -115,6 +117,7 @@ export function LiveTrafficFlowCard({
   onInspectEndpoint,
 }: LiveTrafficFlowCardProps) {
   const { isDark } = useTheme();
+  const { t } = useI18n();
   const [mode, setMode] = useState<FlowMode>('live-data');
   const [selectedEndpointId, setSelectedEndpointId] = useState<string>('all');
   const [playing, setPlaying] = useState(true);
@@ -468,12 +471,12 @@ export function LiveTrafficFlowCard({
   };
 
   const modes: { id: FlowMode; label: string }[] = [
-    { id: 'live-data', label: 'Live Telemetry' },
-    { id: 'proxy', label: 'Proxy' },
-    { id: 'discovery', label: 'Discovery' },
-    { id: 'shadow', label: 'Shadow' },
-    { id: 'live', label: 'Live + Canary' },
-    { id: 'post', label: 'POST Body/Headers' },
+    { id: 'live-data', label: t('flow.mode.liveData') },
+    { id: 'proxy', label: t('flow.mode.proxy') },
+    { id: 'discovery', label: t('flow.mode.discovery') },
+    { id: 'shadow', label: t('flow.mode.shadow') },
+    { id: 'live', label: t('flow.mode.live') },
+    { id: 'post', label: t('flow.mode.post') },
   ];
 
   return (
@@ -487,7 +490,7 @@ export function LiveTrafficFlowCard({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Live Traffic &amp; Control Flow
+                {t('flow.cardTitle')}
               </h2>
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
@@ -497,11 +500,11 @@ export function LiveTrafficFlowCard({
                 }`}
               >
                 <Radio className={`h-2.5 w-2.5 ${live.hasTraffic ? 'animate-pulse' : ''}`} />
-                {live.hasTraffic ? `${live.totalRpm.toFixed(1)} req/m` : 'Idle'}
+                {live.hasTraffic ? `${live.totalRpm.toFixed(1)} req/m` : t('flow.idle')}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Real-time data-plane caching path, async analyzer ingestion, and SSE ruleset push (click any node to open)
+              {t('flow.cardSubtitle')}
             </p>
           </div>
         </div>
@@ -512,10 +515,10 @@ export function LiveTrafficFlowCard({
               <select
                 value={selectedEndpointId}
                 onChange={(e) => setSelectedEndpointId(e.target.value)}
-                aria-label="Filter live telemetry by endpoint"
+                aria-label={t('flow.filterAria')}
                 className="input-field max-w-[260px] truncate py-1 font-mono text-[11px]"
               >
-                <option value="all">All Endpoints ({endpoints.length})</option>
+                <option value="all">{t('flow.allEndpoints', { count: endpoints.length })}</option>
                 {sortedEndpoints.map((ep) => (
                   <option key={ep.id} value={ep.id}>
                     {ep.method} {ep.route_template} ({ep.service_id})
@@ -527,10 +530,10 @@ export function LiveTrafficFlowCard({
                   type="button"
                   onClick={() => onInspectEndpoint({ endpointId: selectedEndpoint.id })}
                   className="btn-secondary !px-2 !py-1.5 text-[11px]"
-                  title="Inspect endpoint diagnostics"
+                  title={t('flow.inspectTooltip')}
                 >
                   <ExternalLink className="h-3 w-3" />
-                  Inspect
+                  {t('common.inspect')}
                 </button>
               )}
             </div>
@@ -557,10 +560,10 @@ export function LiveTrafficFlowCard({
             type="button"
             onClick={() => setPlaying((p) => !p)}
             className="btn-secondary !px-2.5 !py-1.5 text-[11px]"
-            title={playing ? 'Pause animation' : 'Resume animation'}
+            title={playing ? t('flow.pauseAnim') : t('flow.resumeAnim')}
           >
             {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-            {playing ? 'Pause' : 'Play'}
+            {playing ? t('common.pause') : t('common.play')}
           </button>
         </div>
       </div>
@@ -572,7 +575,7 @@ export function LiveTrafficFlowCard({
           viewBox="0 0 860 310"
           className="block h-auto w-full min-w-[720px] select-none"
           role="img"
-          aria-label="Live CaaS traffic flow diagram"
+          aria-label={t('flow.svgAria')}
         >
           <defs>
             <marker id="caas-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -595,10 +598,10 @@ export function LiveTrafficFlowCard({
           {/* Data Plane / Control Plane Divider */}
           <line x1="12" y1="184" x2="848" y2="184" stroke={dividerStroke} strokeDasharray="5 4" strokeWidth="1" />
           <text x="16" y="176" fontSize="11" fontWeight="600" fill={mutedText}>
-            DATA PLANE · HOT PATH
+            {t('flow.plane.data')}
           </text>
           <text x="16" y="200" fontSize="11" fontWeight="600" fill={mutedText}>
-            CONTROL PLANE · ASYNC ANALYSIS &amp; SSE SYNC
+            {t('flow.plane.control')}
           </text>
 
           {/* Edges */}
@@ -626,24 +629,28 @@ export function LiveTrafficFlowCard({
             </text>
             <text x="217" y="116" textAnchor="middle" fill={live.totalHits > 0 ? toneColor('emerald') : mutedText}>
               {live.totalHits > 0
-                ? `Hit ${formatRatePct(live.hitRate)}`
+                ? t('flow.edge.hit', { pct: formatRatePct(live.hitRate) })
                 : live.isShadowRule
                   ? 'SHADOW'
                   : live.filtered
                     ? 'BYPASS'
-                    : 'Response'}
+                    : t('flow.edge.response')}
             </text>
             <text x="506" y="38" textAnchor="middle" fill={live.totalHits > 0 ? toneColor('emerald') : mutedText}>
-              {live.totalHits > 0 ? `${formatNumber(live.totalHits)} hits` : live.isShadowRule ? 'Shadow cache' : 'L1/L2'}
+              {live.totalHits > 0
+                ? t('flow.edge.hits', { count: formatNumber(live.totalHits) })
+                : live.isShadowRule
+                  ? t('flow.edge.shadowCache')
+                  : 'L1/L2'}
             </text>
             <text x="506" y="156" textAnchor="middle">
               {live.baselineLatencyMS > 0 ? formatLatency(live.baselineLatencyMS) : 'Upstream'}
             </text>
             <text x="322" y="176" textAnchor="end">
-              Events
+              {t('flow.edge.events')}
             </text>
             <text x="398" y="176" textAnchor="start" fill={live.sseProxies > 0 ? toneColor('emerald') : mutedText}>
-              {live.filtered && selectedRule ? `Rule v${live.ruleVersion}` : `SSE v${rulesetVersion}`}
+              {live.filtered && selectedRule ? t('flow.edge.ruleVer', { version: live.ruleVersion }) : `SSE v${rulesetVersion}`}
             </text>
             <text x="565" y="238" textAnchor="middle">
               REST API
@@ -661,17 +668,20 @@ export function LiveTrafficFlowCard({
               strokeWidth={isNodeHighlighted('n-client') ? 2.2 : 1.4}
             />
             <text x="75" y="26" textAnchor="middle" fontSize="13" fontWeight="600" fill={fgText}>
-              {selectedEndpoint ? `${selectedEndpoint.method} Client` : 'Clients'}
+              {selectedEndpoint ? t('flow.node.methodClient', { method: selectedEndpoint.method }) : t('flow.node.clients')}
             </text>
             <text x="75" y="47" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={toneColor('sky')}>
-              {formatNumber(live.totalObserved)} reqs
+              {t('flow.node.reqs', { count: formatNumber(live.totalObserved) })}
             </text>
             <text x="75" y="68" textAnchor="middle" fontSize="11" fill={mutedText}>
               {selectedEndpoint
-                ? `${selectedEndpoint.distinct_keys} keys · ${selectedEndpoint.requests_per_minute.toFixed(1)}/m`
+                ? t('flow.node.keysRpm', {
+                    keys: selectedEndpoint.distinct_keys,
+                    rpm: selectedEndpoint.requests_per_minute.toFixed(1),
+                  })
                 : live.bodyEndpoints > 0
-                  ? `${live.bodyEndpoints} POST/body · ${live.varyEndpoints} Vary`
-                  : 'GET / POST API traffic'}
+                  ? t('flow.node.bodyVary', { body: live.bodyEndpoints, vary: live.varyEndpoints })
+                  : t('flow.node.apiTraffic')}
             </text>
           </g>
 
@@ -696,8 +706,12 @@ export function LiveTrafficFlowCard({
             </text>
             <text x="90" y="47" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={live.onlineProxies > 0 ? toneColor('emerald') : mutedText}>
               {selectedEndpoint
-                ? `Phase: ${live.phase.toUpperCase()}`
-                : `${live.onlineProxies}/${live.totalProxies} online · ${live.sseProxies} SSE`}
+                ? t('flow.node.phase', { phase: live.phase.toUpperCase() })
+                : t('flow.node.onlineSse', {
+                    online: live.onlineProxies,
+                    total: live.totalProxies,
+                    sse: live.sseProxies,
+                  })}
             </text>
             <text x="90" y="68" textAnchor="middle" fontSize="11" fill={mutedText}>
               {selectedEndpoint
@@ -712,8 +726,8 @@ export function LiveTrafficFlowCard({
             </text>
             <text x="90" y="89" textAnchor="middle" fontSize="11" fontFamily="ui-monospace, monospace" fill={mutedText}>
               {live.anyBypassed
-                ? 'Bypass Mode Active'
-                : `Overhead ${formatLatency(live.proxyOverheadMS)}`}
+                ? t('flow.node.bypassActive')
+                : t('flow.node.overhead', { latency: formatLatency(live.proxyOverheadMS) })}
             </text>
           </g>
 
@@ -738,16 +752,25 @@ export function LiveTrafficFlowCard({
             <text x="139" y="25" textAnchor="middle" fontSize="13" fontWeight="600" fill={fgText}>
               {selectedEndpoint
                 ? selectedRule
-                  ? `Cache Rule (TTL ${formatDuration(live.ttlSeconds)})`
-                  : 'Cache Tier (Unmatched / Bypass)'
-                : `Cache Tier (${live.l2Enabled ? 'L1 RAM + L2 Redis' : 'L1 In-Memory LRU'})`}
+                  ? t('flow.node.cacheRuleTtl', { ttl: formatDuration(live.ttlSeconds) })
+                  : t('flow.node.cacheUnmatched')
+                : live.l2Enabled
+                  ? t('flow.node.cacheTierL2')
+                  : t('flow.node.cacheTierL1')}
             </text>
             <text x="139" y="45" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={live.totalHits > 0 ? toneColor('emerald') : mutedText}>
               {selectedEndpoint
                 ? selectedRule
-                  ? `${formatRatePct(live.hitRate)} hit · ${formatBytes(live.bandwidthSavedBytes)} saved`
-                  : 'No active cache rule for endpoint'
-                : `${formatNumber(live.l1Items)} items · ${formatBytes(live.l1Bytes)} · ${formatRatePct(live.hitRate)} hit`}
+                  ? t('flow.node.hitSaved', {
+                      rate: formatRatePct(live.hitRate),
+                      bytes: formatBytes(live.bandwidthSavedBytes),
+                    })
+                  : t('flow.node.noActiveRule')
+                : t('flow.node.itemsBytesHit', {
+                    items: formatNumber(live.l1Items),
+                    bytes: formatBytes(live.l1Bytes),
+                    rate: formatRatePct(live.hitRate),
+                  })}
             </text>
             <text x="139" y="63" textAnchor="middle" fontSize="11" fill={mutedText}>
               L1: {formatNumber(live.hitL1)} · L2: {formatNumber(live.hitL2)} · Stale: {formatNumber(live.stale)}
@@ -767,15 +790,21 @@ export function LiveTrafficFlowCard({
             <text x="139" y="25" textAnchor="middle" fontSize="13" fontWeight="600" fill={fgText}>
               {selectedEndpoint
                 ? `Upstream · ${selectedEndpoint.service_id}`
-                : `Upstream APIs (${services.length || overview.services_count} services)`}
+                : t('flow.node.upstreamServices', { count: services.length || overview.services_count })}
             </text>
             <text x="139" y="45" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={toneColor('sky')}>
-              {formatNumber(live.callsAvoided)} calls avoided (-{live.trafficReductionPct.toFixed(1)}%)
+              {t('flow.node.callsAvoided', {
+                count: formatNumber(live.callsAvoided),
+                pct: live.trafficReductionPct.toFixed(1),
+              })}
             </text>
             <text x="139" y="63" textAnchor="middle" fontSize="11" fill={mutedText}>
               {selectedEndpoint
                 ? `p50 ${formatLatency(selectedEndpoint.latency_p50_ms)} · p95 ${formatLatency(selectedEndpoint.latency_p95_ms)} · Canary ${formatNumber(live.canaryTotal)}`
-                : `Misses: ${formatNumber(live.miss)} · Canary checks: ${formatNumber(live.canaryTotal)}`}
+                : t('flow.node.missesCanary', {
+                    misses: formatNumber(live.miss),
+                    canary: formatNumber(live.canaryTotal),
+                  })}
             </text>
           </g>
 
@@ -798,17 +827,23 @@ export function LiveTrafficFlowCard({
               strokeWidth={isNodeHighlighted('n-cp') ? 2.2 : 1.4}
             />
             <text x="158" y="25" textAnchor="middle" fontSize="13" fontWeight="600" fill={fgText}>
-              caas-cp (Analyzer &amp; Lifecycle)
+              {t('flow.node.cpTitle')}
             </text>
             <text x="158" y="46" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={toneColor('indigo')}>
               {selectedEndpoint
                 ? `Auth: ${selectedEndpoint.auth_safety}`
-                : `${overview.discovered_endpoints} endpoints · ${overview.pending_suggestions} suggestions`}
+                : t('flow.node.endpointsSuggestions', {
+                    endpoints: overview.discovered_endpoints,
+                    suggestions: overview.pending_suggestions,
+                  })}
             </text>
             <text x="158" y="66" textAnchor="middle" fontSize="11" fill={mutedText}>
               {selectedEndpoint
                 ? `Stability p10 ${formatDuration(selectedEndpoint.stability_p10_seconds)} / p50 ${formatDuration(selectedEndpoint.stability_p50_seconds)} · ${selectedEndpoint.hash_changes_observed} chg`
-                : `Shadow acc ${formatRatePct(live.shadowAccuracy)} · Ruleset v${rulesetVersion}`}
+                : t('flow.node.shadowAccRuleset', {
+                    acc: formatRatePct(live.shadowAccuracy),
+                    version: rulesetVersion,
+                  })}
             </text>
           </g>
 
@@ -831,23 +866,28 @@ export function LiveTrafficFlowCard({
               strokeWidth={isNodeHighlighted('n-ui') ? 2.2 : 1.4}
             />
             <text x="113" y="25" textAnchor="middle" fontSize="13" fontWeight="600" fill={fgText}>
-              caas-ui Operator
+              {t('flow.node.uiOperator')}
             </text>
             <text x="113" y="46" textAnchor="middle" fontSize="12" fontFamily="ui-monospace, monospace" fill={toneColor('emerald')}>
               {selectedEndpoint
                 ? selectedRule
                   ? `${selectedRule.rule.phase.toUpperCase()} · Shadow ${formatRatePct(live.shadowAccuracy)}`
                   : selectedEndpoint.block_reason
-                    ? 'Blocked from caching'
-                    : 'Awaiting Shadow / Rule'
-                : `${overview.live_rules_count} Live · ${overview.shadow_rules_count} Shadow`}
+                    ? t('flow.node.blockedFromCaching')
+                    : t('flow.node.awaitingRule')
+                : t('flow.node.liveShadowCounts', {
+                    live: overview.live_rules_count,
+                    shadow: overview.shadow_rules_count,
+                  })}
             </text>
             <text x="113" y="66" textAnchor="middle" fontSize="11" fill={live.activeBreakers > 0 ? toneColor('amber') : mutedText}>
               {live.activeBreakers > 0
-                ? `${live.activeBreakers} circuit-breaker alert${live.activeBreakers > 1 ? 's' : ''}`
+                ? t(live.activeBreakers === 1 ? 'flow.node.breakerSingle' : 'flow.node.breakerPlural', {
+                    count: live.activeBreakers,
+                  })
                 : selectedEndpoint?.block_reason
                   ? selectedEndpoint.block_reason.slice(0, 32)
-                  : 'Auth-Safety & Drift Guardrails OK'}
+                  : t('flow.node.guardrailsOk')}
             </text>
           </g>
 
@@ -890,24 +930,26 @@ export function LiveTrafficFlowCard({
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                Cache Hit / SSE Sync
+                {t('flow.legend.hitSse')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-sky-500" />
-                Client / Upstream Miss
+                {t('flow.legend.clientMiss')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-indigo-500" />
-                Async Analyzer Events
+                {t('flow.legend.analyzer')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-amber-500" />
-                Canary / SWR Probes
+                {t('flow.legend.canarySwr')}
               </span>
             </div>
             <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-              Saved {formatBytes(live.bandwidthSavedBytes)} bandwidth · Avg served{' '}
-              {formatLatency(live.servedLatencyMS)}
+              {t('flow.footer.savedBandwidth', {
+                bytes: formatBytes(live.bandwidthSavedBytes),
+                latency: formatLatency(live.servedLatencyMS),
+              })}
             </span>
           </>
         ) : (
@@ -918,7 +960,7 @@ export function LiveTrafficFlowCard({
                   {stepIdx + 1}/{WALKTHROUGH_SCENARIOS[mode].steps.length}
                 </span>
                 <span className="truncate text-xs text-slate-700 dark:text-slate-200">
-                  {activeWalkthroughStep.label}
+                  {t(activeWalkthroughStep.labelKey)}
                 </span>
               </div>
               <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-slate-400">

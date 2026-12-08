@@ -27,6 +27,7 @@ import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
 import { RollbackModal } from '../components/RollbackModal';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import {
   describeStatusReason,
@@ -56,6 +57,7 @@ export function LiveRulesPage({
   onRefresh,
   onInspectEndpoint,
 }: LiveRulesPageProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [phaseFilter, setPhaseFilter] = useState<'active' | 'live' | 'paused'>('active');
   const [search, setSearch] = useState('');
@@ -101,12 +103,12 @@ export function LiveRulesPage({
       const res = await api.purgeRule(id);
       notify(
         'success',
-        'Cache Purged Across Proxies',
+        t('live.toastPurged'),
         `${r.rule.route_template || r.rule.path_pattern} · purge_epoch=${res.purge_epoch} (ruleset v${res.ruleset_version})`,
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Purge failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastPurgeFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -121,10 +123,10 @@ export function LiveRulesPage({
     setBusyMap((prev) => ({ ...prev, [id]: 'promote' }));
     try {
       await api.promoteRule(id);
-      notify('success', 'Rule Re-enabled to Live', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      notify('success', t('live.toastReenabled'), `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Promote failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastPromoteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -142,12 +144,15 @@ export function LiveRulesPage({
       await api.rollbackRule(id, { target_phase: 'shadow', reason });
       notify(
         'info',
-        r.rule.phase === 'live' ? 'Demoted to Shadow' : 'Moved to Shadow',
-        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now validating silently in Shadow mode.`,
+        r.rule.phase === 'live' ? t('live.toastDemotedToShadow') : t('live.toastMovedToShadow'),
+        t('live.toastShadowDesc', {
+          method: r.rule.method,
+          route: r.rule.route_template || r.rule.path_pattern,
+        }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastMoveShadowFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -162,10 +167,10 @@ export function LiveRulesPage({
     setBusyMap((prev) => ({ ...prev, [id]: 'dismiss' }));
     try {
       await api.updateRule(id, { status_reason: '' });
-      notify('info', 'Notice dismissed', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      notify('info', t('shadow.toastNoticeDismissed'), `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to dismiss notice', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastNoticeFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -180,11 +185,11 @@ export function LiveRulesPage({
     setBusyMap((prev) => ({ ...prev, [id]: 'delete' }));
     try {
       await api.deleteRule(id);
-      notify('info', 'Rule deleted', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      notify('info', t('live.toastDeleted'), `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
       setConfirmDeleteId(null);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastDeleteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -195,18 +200,18 @@ export function LiveRulesPage({
   };
 
   if (loading && rules.length === 0) {
-    return <LoadingPanel label="Loading live rules & guardrails…" />;
+    return <LoadingPanel label={t('live.loading')} />;
   }
 
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Live Rules & Guardrails"
-        subtitle={`Serving cached traffic on proxies (Ruleset v${rulesetVersion}) with continuous canary drift protection.`}
+        title={t('live.title')}
+        subtitle={t('live.subtitle', { version: rulesetVersion })}
         actions={
           <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary">
             <Plus className="h-3.5 w-3.5" />
-            Create Manual Rule
+            {t('live.createManualRule')}
           </button>
         }
       />
@@ -215,9 +220,9 @@ export function LiveRulesPage({
       <div className="card flex flex-wrap items-center justify-between gap-3 p-3">
         <div className="flex items-center gap-1.5">
           {[
-            { id: 'active' as const, label: 'All Live & Proxy', count: liveCount + pausedCount },
-            { id: 'live' as const, label: 'Live', count: liveCount },
-            { id: 'paused' as const, label: 'Proxy', count: pausedCount },
+            { id: 'active' as const, label: t('live.filter.active'), count: liveCount + pausedCount },
+            { id: 'live' as const, label: t('live.filter.live'), count: liveCount },
+            { id: 'paused' as const, label: t('live.filter.paused'), count: pausedCount },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -242,7 +247,7 @@ export function LiveRulesPage({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search live rules…"
+            placeholder={t('live.searchPlaceholder')}
             className="input-field w-52 pl-8"
           />
         </div>
@@ -250,13 +255,13 @@ export function LiveRulesPage({
 
       {activeRules.length === 0 ? (
         <EmptyState
-          title="No Live or Proxy Rules"
-          description="Promote a validated Shadow rule to Live, or create a manual caching rule directly to start offloading upstream services."
+          title={t('live.emptyTitle')}
+          description={t('live.emptyDesc')}
           icon={Radio}
           action={
             <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary">
               <Plus className="h-3.5 w-3.5" />
-              Create Manual Rule
+              {t('live.createManualRule')}
             </button>
           }
         />
@@ -297,7 +302,7 @@ export function LiveRulesPage({
                         })
                       }
                       className="truncate text-left font-mono text-sm font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                      title="Click to inspect endpoint telemetry, concrete keys, and recent requests"
+                      title={t('suggestions.inspectTooltip')}
                     >
                       {rule.route_template || rule.path_pattern}
                     </button>
@@ -315,14 +320,14 @@ export function LiveRulesPage({
                       disabled={Boolean(busy)}
                       onClick={() => handlePurge(item)}
                       className="btn-secondary"
-                      title="Increment purge_epoch to invalidate cached entries immediately"
+                      title={t('live.purgeTitle')}
                     >
                       {busy === 'purge' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Eraser className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                       )}
-                      Purge Cache
+                      {t('live.purgeCache')}
                     </button>
 
                     <button
@@ -332,7 +337,7 @@ export function LiveRulesPage({
                       className="btn-secondary"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      Edit TTL
+                      {t('live.editTtl')}
                     </button>
 
                     {rule.phase === 'live' ? (
@@ -342,24 +347,24 @@ export function LiveRulesPage({
                           disabled={Boolean(busy)}
                           onClick={() => handleDemoteToShadow(item)}
                           className="btn border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
-                          title="Demote rule from Live back to Shadow validation"
+                          title={t('live.demoteToShadowTitle')}
                         >
                           {busy === 'demote' ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
                             <FlaskConical className="h-3.5 w-3.5" />
                           )}
-                          Demote to Shadow
+                          {t('live.demoteToShadow')}
                         </button>
                         <button
                           type="button"
                           disabled={Boolean(busy)}
                           onClick={() => setRollbackRule(rule)}
                           className="btn-amber"
-                          title="Switch to Proxy or rollback with an audit reason"
+                          title={t('live.rollbackProxyTitle')}
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          Rollback / Proxy
+                          {t('live.rollbackProxy')}
                         </button>
                       </>
                     ) : (
@@ -369,14 +374,14 @@ export function LiveRulesPage({
                           disabled={Boolean(busy)}
                           onClick={() => handleDemoteToShadow(item)}
                           className="btn border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
-                          title="Resume rule in Shadow validation mode"
+                          title={t('live.moveToShadowTitle')}
                         >
                           {busy === 'demote' ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
                             <FlaskConical className="h-3.5 w-3.5" />
                           )}
-                          Move to Shadow
+                          {t('live.moveToShadow')}
                         </button>
                         <button
                           type="button"
@@ -389,7 +394,7 @@ export function LiveRulesPage({
                           ) : (
                             <Rocket className="h-3.5 w-3.5" />
                           )}
-                          Promote to Live
+                          {t('shadow.promoteToLive')}
                         </button>
                       </>
                     )}
@@ -402,14 +407,14 @@ export function LiveRulesPage({
                           onClick={() => handleDelete(item)}
                           className="btn-danger"
                         >
-                          Confirm
+                          {t('common.confirm')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           className="btn-ghost"
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                       </div>
                     ) : (
@@ -418,7 +423,7 @@ export function LiveRulesPage({
                         disabled={Boolean(busy)}
                         onClick={() => setConfirmDeleteId(rule.rule_id)}
                         className="btn-ghost text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
-                        title="Delete rule"
+                        title={t('shadow.deleteRuleTitle')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -431,17 +436,21 @@ export function LiveRulesPage({
                   {/* Hit Rate & Latency */}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-7">
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Hit Rate</p>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('live.metric.hitRate')}
+                      </p>
                       <p className="mt-1 font-mono text-base font-bold text-emerald-600 dark:text-emerald-300">
                         {formatRatePct(stats.hit_rate)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-slate-500">
-                        {formatNumber(stats.hit_l1 + stats.hit_l2)} hits
+                        {t('live.metric.hits', { count: formatNumber(stats.hit_l1 + stats.hit_l2) })}
                       </p>
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">L1 / L2 / Miss</p>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('live.metric.l1l2Miss')}
+                      </p>
                       <p className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                         <span className="text-emerald-600 dark:text-emerald-300">{formatNumber(stats.hit_l1)}</span>
                         <span className="text-slate-400 dark:text-slate-600"> / </span>
@@ -449,19 +458,25 @@ export function LiveRulesPage({
                         <span className="text-slate-400 dark:text-slate-600"> / </span>
                         <span className="text-amber-600 dark:text-amber-300">{formatNumber(stats.miss)}</span>
                       </p>
-                      <p className="mt-0.5 text-[10px] text-slate-500">Stale: {formatNumber(stats.stale)}</p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        {t('live.metric.stale', { count: formatNumber(stats.stale) })}
+                      </p>
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Avg Latency</p>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('live.metric.avgLatency')}
+                      </p>
                       <p className="mt-1 font-mono text-base font-bold text-sky-600 dark:text-sky-300">
                         {formatLatency(stats.avg_latency_ms)}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-slate-500">Served response time</p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">{t('live.metric.servedTime')}</p>
                     </div>
 
                     <div className="card-muted p-3">
-                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">TTL & SWR</p>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {t('live.metric.ttlSwr')}
+                      </p>
                       <p className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                         {formatDuration(rule.ttl_seconds)}
                       </p>
@@ -473,7 +488,7 @@ export function LiveRulesPage({
                         />
                         {rule.enable_background_refresh
                           ? `SWR ${formatDuration(rule.refresh_interval_seconds)}`
-                          : 'SWR Disabled'}
+                          : t('live.metric.swrDisabled')}
                       </p>
                     </div>
                   </div>
@@ -483,11 +498,13 @@ export function LiveRulesPage({
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        Live Canary Drift Guardrail
+                        {t('live.canary.title')}
                       </span>
                       <span className={`font-mono text-xs font-bold ${driftTextColor}`}>
                         {formatRatePct(stats.canary_drift)}{' '}
-                        <span className="font-normal text-slate-500">/ {formatRatePct(maxDrift)} max</span>
+                        <span className="font-normal text-slate-500">
+                          {t('live.canary.maxSuffix', { max: formatRatePct(maxDrift) })}
+                        </span>
                       </span>
                     </div>
 
@@ -504,16 +521,22 @@ export function LiveRulesPage({
                       <span>
                         {canaryTotal > 0 ? (
                           <>
-                            <span className="font-mono text-emerald-600 dark:text-emerald-300">{stats.canary_match}</span> match ·{' '}
-                            <span className="font-mono text-rose-600 dark:text-rose-300">{stats.canary_mismatch}</span> drift ·{' '}
-                            <span className="font-mono text-amber-600 dark:text-amber-300">{stats.canary_error}</span> err
+                            <span className="font-mono text-emerald-600 dark:text-emerald-300">{stats.canary_match}</span>{' '}
+                            {t('live.canary.match')} ·{' '}
+                            <span className="font-mono text-rose-600 dark:text-rose-300">{stats.canary_mismatch}</span>{' '}
+                            {t('live.canary.drift')} ·{' '}
+                            <span className="font-mono text-amber-600 dark:text-amber-300">{stats.canary_error}</span>{' '}
+                            {t('live.canary.err')}
                           </>
                         ) : (
-                          'Awaiting canary samples…'
+                          t('live.canary.awaiting')
                         )}
                       </span>
                       <span className="font-mono text-slate-500">
-                        Rate {formatRatePct(rule.canary_sample_rate)} · Stale-if-Err {formatDuration(rule.stale_if_error_seconds)}
+                        {t('live.canary.rateMeta', {
+                          rate: formatRatePct(rule.canary_sample_rate),
+                          stale: formatDuration(rule.stale_if_error_seconds),
+                        })}
                       </span>
                     </div>
                   </div>
@@ -523,22 +546,24 @@ export function LiveRulesPage({
                 <div className="flex flex-wrap items-center gap-2 border-t border-emerald-200/75 bg-emerald-50/50 px-5 py-2.5 dark:border-emerald-500/20 dark:bg-emerald-950/20">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                     <TrendingDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Realized Benefits
+                    {t('live.benefits.title')}
                   </span>
 
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-emerald-500/25 dark:bg-surface-900/80 dark:text-slate-300">
                       <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-slate-500 dark:text-slate-400">Requests Saved:</span>
+                      <span className="text-slate-500 dark:text-slate-400">{t('live.benefits.requestsSaved')}</span>
                       <strong className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                         {formatNumber(stats.requests_saved)}
                       </strong>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">upstream calls avoided</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {t('live.benefits.callsAvoided')}
+                      </span>
                     </span>
 
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-sky-500/25 dark:bg-surface-900/80 dark:text-slate-300">
                       <Clock className="h-3 w-3 text-sky-600 dark:text-sky-400" />
-                      <span className="text-slate-500 dark:text-slate-400">Total Time Saved:</span>
+                      <span className="text-slate-500 dark:text-slate-400">{t('live.benefits.timeSaved')}</span>
                       <strong className="font-mono font-semibold text-sky-700 dark:text-sky-300">
                         {formatTimeSaved(stats.total_time_saved_ms)}
                       </strong>
@@ -546,7 +571,7 @@ export function LiveRulesPage({
 
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-cyan-500/25 dark:bg-surface-900/80 dark:text-slate-300">
                       <HardDriveDownload className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
-                      <span className="text-slate-500 dark:text-slate-400">Bandwidth Offloaded:</span>
+                      <span className="text-slate-500 dark:text-slate-400">{t('live.benefits.bandwidthOffloaded')}</span>
                       <strong className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">
                         {formatBytes(stats.bytes_saved)}
                       </strong>
@@ -554,7 +579,7 @@ export function LiveRulesPage({
 
                     {stats.baseline_upstream_ms > 0 && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/90 px-2.5 py-0.5 text-slate-700 dark:border-emerald-500/25 dark:bg-surface-900/80 dark:text-slate-300">
-                        <span className="text-slate-500 dark:text-slate-400">Latency Drop:</span>
+                        <span className="text-slate-500 dark:text-slate-400">{t('live.benefits.latencyDrop')}</span>
                         <span className="inline-flex items-center gap-1 font-mono font-semibold">
                           <span className="text-slate-600 dark:text-slate-400">
                             {formatLatency(stats.baseline_upstream_ms)}
@@ -577,27 +602,27 @@ export function LiveRulesPage({
                 {/* Footer Metadata */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-surface-850/40 px-5 py-2 text-[11px] text-slate-500 dark:border-slate-800/60 dark:bg-surface-950/40">
                   <div className="flex flex-wrap items-center gap-3 font-mono">
-                    <span>Pattern: {rule.path_pattern}</span>
+                    <span>{t('shadow.patternMeta', { pattern: rule.path_pattern })}</span>
                     {rule.cache_key_headers && rule.cache_key_headers.length > 0 && (
                       <span>Vary: {rule.cache_key_headers.join(', ')}</span>
                     )}
                     {rule.include_request_body === false ? (
-                      <span>Body: ignored</span>
+                      <span>{t('live.footer.bodyIgnored')}</span>
                     ) : rule.cache_key_body_fields && rule.cache_key_body_fields.length > 0 ? (
                       <span>Body: {rule.cache_key_body_fields.join(', ')}</span>
                     ) : rule.method !== 'GET' && rule.method !== 'HEAD' ? (
-                      <span>Body: canonical hash</span>
+                      <span>{t('live.footer.bodyCanonical')}</span>
                     ) : null}
                     {rule.status_reason && (
                       <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50/80 px-1.5 py-0.5 font-sans text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400" title={rule.status_reason}>
-                        <span>{describeStatusReason(rule.status_reason).title}</span>
+                        <span>{describeStatusReason(rule.status_reason, undefined, t).title}</span>
                         <button
                           type="button"
                           disabled={Boolean(busy)}
                           onClick={() => void handleDismissNotice(item)}
                           className="rounded p-0.5 text-amber-600/80 hover:bg-amber-200/60 hover:text-amber-900 disabled:opacity-40 dark:text-amber-300/80 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
-                          title="Dismiss message"
-                          aria-label="Dismiss message"
+                          title={t('common.dismissMessage')}
+                          aria-label={t('common.dismissMessage')}
                         >
                           {busy === 'dismiss' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <X className="h-2.5 w-2.5" />}
                         </button>
@@ -606,7 +631,7 @@ export function LiveRulesPage({
                   </div>
                   <span className="flex items-center gap-1">
                     <Activity className="h-3 w-3" />
-                    Updated {formatRelativeTime(stats.updated_at || rule.updated_at)}
+                    {t('common.updated', { time: formatRelativeTime(stats.updated_at || rule.updated_at, t) })}
                   </span>
                 </div>
               </div>

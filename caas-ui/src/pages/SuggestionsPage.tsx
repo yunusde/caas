@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Bot,
   Clock,
+  EyeOff,
   FlaskConical,
   Loader2,
   Search,
@@ -21,6 +22,7 @@ import {
   SuggestionStatusBadge,
 } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import {
   formatDuration,
@@ -56,6 +58,7 @@ export function SuggestionsPage({
   onNavigateToShadow,
   onInspectEndpoint,
 }: SuggestionsPageProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [statusFilter, setStatusFilter] = useState<SuggestionStatus | 'all'>('pending');
   const [serviceFilter, setServiceFilter] = useState<string>('');
@@ -151,12 +154,33 @@ export function SuggestionsPage({
       });
       notify(
         'success',
-        'Testing in Shadow Mode',
+        t('suggestions.toastShadowTitle'),
         `${s.method} ${s.route_template} (TTL ${ttl}s${draft.enableSWR ? `, SWR ${refresh}s` : ''})`,
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to start Shadow test', err instanceof Error ? err.message : undefined);
+      notify('error', t('suggestions.toastShadowFailed'), err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyMap((prev) => {
+        const next = { ...prev };
+        delete next[s.id];
+        return next;
+      });
+    }
+  };
+
+  const handleHideEndpoint = async (s: Suggestion) => {
+    setBusyMap((prev) => ({ ...prev, [s.id]: 'hide' }));
+    try {
+      await api.updateEndpoint(s.endpoint_id, { hidden: true });
+      notify(
+        'info',
+        t('endpoints.toastHiddenTitle'),
+        t('endpoints.toastHiddenDesc', { method: s.method, route: s.route_template }),
+      );
+      await onRefresh();
+    } catch (err) {
+      notify('error', t('endpoints.toastUpdateFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -170,10 +194,10 @@ export function SuggestionsPage({
     setBusyMap((prev) => ({ ...prev, [s.id]: 'dismiss' }));
     try {
       await api.dismissSuggestion(s.id);
-      notify('info', 'Suggestion dismissed', `${s.method} ${s.route_template}`);
+      notify('info', t('suggestions.toastDismissed'), `${s.method} ${s.route_template}`);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to dismiss suggestion', err instanceof Error ? err.message : undefined);
+      notify('error', t('suggestions.toastDismissFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -187,10 +211,10 @@ export function SuggestionsPage({
     setBusyMap((prev) => ({ ...prev, [s.id]: 'advise' }));
     try {
       await api.adviseSuggestion(s.id);
-      notify('success', 'AI Advisor updated', `Generated semantic review for ${s.route_template}`);
+      notify('success', t('suggestions.toastAiUpdated'), t('suggestions.toastAiUpdatedDesc', { route: s.route_template }));
       await onRefresh();
     } catch (err) {
-      notify('error', 'AI Advisor unavailable', err instanceof Error ? err.message : undefined);
+      notify('error', t('suggestions.toastAiUnavailable'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -201,14 +225,14 @@ export function SuggestionsPage({
   };
 
   if (loading && suggestions.length === 0) {
-    return <LoadingPanel label="Loading cache suggestions…" />;
+    return <LoadingPanel label={t('suggestions.loading')} />;
   }
 
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Suggestions Inbox"
-        subtitle="Auto-discovered cacheable endpoints ranked by simulated latency and upstream load savings."
+        title={t('suggestions.title')}
+        subtitle={t('suggestions.subtitle')}
       />
 
       {/* Filter Bar */}
@@ -219,13 +243,13 @@ export function SuggestionsPage({
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 statusFilter === st
                   ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-500/40'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              {st}{' '}
+              {t(`suggestions.filter.${st}` as const)}{' '}
               <span className="ml-1 rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-300">
                 {counts[st]}
               </span>
@@ -239,7 +263,7 @@ export function SuggestionsPage({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter routes…"
+              placeholder={t('suggestions.searchPlaceholder')}
               className="input-field w-48 pl-8"
             />
           </div>
@@ -249,7 +273,7 @@ export function SuggestionsPage({
               onChange={(e) => setServiceFilter(e.target.value)}
               className="input-field font-mono"
             >
-              <option value="">All services</option>
+              <option value="">{t('common.allServices')}</option>
               {services.map((svc) => (
                 <option key={svc} value={svc}>
                   {svc}
@@ -265,13 +289,13 @@ export function SuggestionsPage({
         <EmptyState
           title={
             statusFilter === 'pending'
-              ? 'No Pending Cache Suggestions'
-              : 'No Suggestions Match Filter'
+              ? t('suggestions.emptyPendingTitle')
+              : t('suggestions.emptyFilterTitle')
           }
           description={
             statusFilter === 'pending'
-              ? 'Once endpoints accumulate sufficient stable responses and pass Auth-Safety verification, ranked suggestions appear here automatically.'
-              : 'Try switching status tabs or clearing your search filter.'
+              ? t('suggestions.emptyPendingDesc')
+              : t('suggestions.emptyFilterDesc')
           }
           icon={Sparkles}
         />
@@ -300,7 +324,7 @@ export function SuggestionsPage({
                         })
                       }
                       className="truncate text-left font-mono text-sm font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                      title="Click to inspect endpoint telemetry, concrete keys, and recent requests"
+                      title={t('suggestions.inspectTooltip')}
                     >
                       {s.route_template}
                     </button>
@@ -309,7 +333,7 @@ export function SuggestionsPage({
                     <SuggestionStatusBadge status={s.status} />
                   </div>
                   <div className="flex items-center gap-2.5">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Confidence</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('suggestions.confidence')}</span>
                     <ConfidenceBadge score={s.confidence_score} />
                   </div>
                 </div>
@@ -323,7 +347,10 @@ export function SuggestionsPage({
                         <p className="text-[11px] text-cyan-700 dark:text-cyan-300/90">{s.auth_safety_note}</p>
                       )}
                       <p className="font-mono text-[10px] text-slate-500">
-                        Pattern: {s.path_pattern} · Updated {formatRelativeTime(s.updated_at)}
+                        {t('suggestions.patternUpdated', {
+                          pattern: s.path_pattern,
+                          time: formatRelativeTime(s.updated_at, t),
+                        })}
                       </p>
                     </div>
                   </div>
@@ -332,44 +359,55 @@ export function SuggestionsPage({
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     <ImpactStat
                       icon={Clock}
-                      label="Stability p10 / p50"
+                      label={t('suggestions.stat.stability')}
                       value={
                         ep
                           ? `${formatDuration(ep.stability_p10_seconds)} / ${formatDuration(ep.stability_p50_seconds)}`
                           : formatDuration(s.suggested_ttl_seconds)
                       }
-                      sub={ep ? `${ep.distinct_keys} keys · ${ep.hash_changes_observed} changes` : 'Observed stability'}
+                      sub={
+                        ep
+                          ? t('suggestions.stat.keysChanges', {
+                              keys: ep.distinct_keys,
+                              changes: ep.hash_changes_observed,
+                            })
+                          : t('suggestions.stat.observedStability')
+                      }
                       tone="slate"
                     />
                     <ImpactStat
                       icon={Zap}
-                      label="Simulated Hit Rate"
+                      label={t('suggestions.stat.simHitRate')}
                       value={formatRatePct(s.simulated_hit_rate)}
-                      sub={`Staleness ${formatRatePct(s.simulated_staleness_rate)}`}
+                      sub={t('suggestions.stat.staleness', { rate: formatRatePct(s.simulated_staleness_rate) })}
                       tone="emerald"
                     />
                     <ImpactStat
                       icon={TrendingDown}
-                      label="Load Reduction"
+                      label={t('suggestions.stat.loadReduction')}
                       value={formatPctValue(s.estimated_load_reduction_pct)}
-                      sub="Est. upstream offload"
+                      sub={t('suggestions.stat.estOffload')}
                       tone="cyan"
                     />
                     <ImpactStat
                       icon={Sparkles}
-                      label="Latency Saved"
+                      label={t('suggestions.stat.latencySaved')}
                       value={formatLatency(s.estimated_latency_saved_ms)}
-                      sub={ep ? `p95 upstream ${formatLatency(ep.latency_p95_ms)}` : 'Avg per request'}
+                      sub={
+                        ep
+                          ? t('suggestions.stat.p95Upstream', { latency: formatLatency(ep.latency_p95_ms) })
+                          : t('suggestions.stat.avgPerReq')
+                      }
                       tone="sky"
                     />
                     <ImpactStat
                       icon={FlaskConical}
-                      label="Suggested Policy"
+                      label={t('suggestions.stat.suggestedPolicy')}
                       value={`TTL ${formatDuration(s.suggested_ttl_seconds)}`}
                       sub={
                         s.enable_background_refresh
-                          ? `SWR every ${formatDuration(s.refresh_interval_seconds)}`
-                          : 'On-demand expiry'
+                          ? t('suggestions.stat.swrEvery', { duration: formatDuration(s.refresh_interval_seconds) })
+                          : t('suggestions.stat.onDemandExpiry')
                       }
                       tone="indigo"
                     />
@@ -378,10 +416,10 @@ export function SuggestionsPage({
                   {/* Detected Cache Key Metadata */}
                   {((s.cache_key_headers && s.cache_key_headers.length > 0) || ep?.has_request_body) && (
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="font-medium text-slate-500 dark:text-slate-400">Cache Key:</span>
+                      <span className="font-medium text-slate-500 dark:text-slate-400">{t('suggestions.cacheKey')}</span>
                       {ep?.has_request_body && (
                         <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
-                          Request Body (canonical SHA-256)
+                          {t('suggestions.requestBodyHash')}
                         </span>
                       )}
                       {s.cache_key_headers?.map((hdr) => (
@@ -389,7 +427,7 @@ export function SuggestionsPage({
                           key={hdr}
                           className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
                         >
-                          Header: {hdr}
+                          {t('suggestions.headerPrefix', { header: hdr })}
                         </span>
                       ))}
                     </div>
@@ -401,7 +439,7 @@ export function SuggestionsPage({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
                           <Bot className="h-4 w-4" />
-                          AI Advisor Assessment
+                          {t('suggestions.aiAssessment')}
                           <span className="rounded bg-violet-200/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
                             {s.advice.provider}
                           </span>
@@ -429,7 +467,9 @@ export function SuggestionsPage({
                       <>
                         <div className="flex flex-wrap items-center gap-4">
                           <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">TTL (s)</span>
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {t('suggestions.ttlLabel')}
+                            </span>
                             <input
                               type="number"
                               min={1}
@@ -447,12 +487,12 @@ export function SuggestionsPage({
                               onChange={(e) => updateDraft(s, { enableSWR: e.target.checked })}
                               className="h-3.5 w-3.5 rounded border-slate-300 bg-white text-sky-600 focus:ring-sky-500/40 dark:border-slate-600 dark:bg-surface-950 dark:text-sky-500"
                             />
-                            <span className="text-[11px] font-medium">Background Refresh (SWR)</span>
+                            <span className="text-[11px] font-medium">{t('suggestions.bgRefresh')}</span>
                           </label>
 
                           {draft.enableSWR && (
                             <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400">every</span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('suggestions.every')}</span>
                               <input
                                 type="number"
                                 min={1}
@@ -468,7 +508,9 @@ export function SuggestionsPage({
                           )}
 
                           <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Vary Headers</span>
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {t('suggestions.varyHeaders')}
+                            </span>
                             <input
                               type="text"
                               value={draft.cacheKeyHeadersRaw}
@@ -487,11 +529,13 @@ export function SuggestionsPage({
                                   onChange={(e) => updateDraft(s, { includeRequestBody: e.target.checked })}
                                   className="h-3.5 w-3.5 rounded border-slate-300 bg-white text-sky-600 focus:ring-sky-500/40 dark:border-slate-600 dark:bg-surface-950 dark:text-sky-500"
                                 />
-                                <span className="text-[11px] font-medium">Key Body</span>
+                                <span className="text-[11px] font-medium">{t('suggestions.keyBody')}</span>
                               </label>
                               {draft.includeRequestBody && (
                                 <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-                                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Body Fields</span>
+                                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                    {t('suggestions.bodyFields')}
+                                  </span>
                                   <input
                                     type="text"
                                     value={draft.cacheKeyBodyFieldsRaw}
@@ -517,7 +561,22 @@ export function SuggestionsPage({
                             ) : (
                               <Bot className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                             )}
-                            {s.advice ? 'Refresh AI Advice' : 'Ask AI Advisor'}
+                            {s.advice ? t('suggestions.refreshAiAdvice') : t('suggestions.askAiAdvisor')}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => void handleHideEndpoint(s)}
+                            className="btn-ghost text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                            title={t('endpoints.hideTitle')}
+                          >
+                            {busy === 'hide' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            )}
+                            {t('endpoints.hideAction')}
                           </button>
 
                           <button
@@ -531,7 +590,7 @@ export function SuggestionsPage({
                             ) : (
                               <XCircle className="h-3.5 w-3.5" />
                             )}
-                            Dismiss
+                            {t('common.dismiss')}
                           </button>
 
                           <button
@@ -545,16 +604,16 @@ export function SuggestionsPage({
                             ) : (
                               <FlaskConical className="h-3.5 w-3.5" />
                             )}
-                            Test in Shadow
+                            {t('suggestions.testInShadow')}
                           </button>
                         </div>
                       </>
                     ) : (
                       <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-slate-500 dark:text-slate-400">
-                          {s.status === 'shadow' && 'Currently validating accuracy in Shadow mode.'}
-                          {s.status === 'live' && 'Serving live cached traffic.'}
-                          {s.status === 'dismissed' && 'Dismissed by operator.'}
+                          {s.status === 'shadow' && t('suggestions.status.shadow')}
+                          {s.status === 'live' && t('suggestions.status.live')}
+                          {s.status === 'dismissed' && t('suggestions.status.dismissed')}
                         </span>
                         <div className="flex items-center gap-2">
                           <button
@@ -568,7 +627,7 @@ export function SuggestionsPage({
                             ) : (
                               <Bot className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                             )}
-                            Ask AI Advisor
+                            {t('suggestions.askAiAdvisor')}
                           </button>
                           {s.status === 'shadow' && (
                             <button
@@ -576,7 +635,7 @@ export function SuggestionsPage({
                               onClick={onNavigateToShadow}
                               className="btn-primary"
                             >
-                              View in Shadow Validation
+                              {t('suggestions.viewInShadow')}
                             </button>
                           )}
                         </div>

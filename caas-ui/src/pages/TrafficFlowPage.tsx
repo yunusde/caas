@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import { LiveTrafficFlowCard } from '../components/LiveTrafficFlowCard';
 import { LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import type { NavTab } from './OverviewPage';
 
 interface TrafficFlowPageProps {
@@ -37,8 +38,10 @@ export function TrafficFlowPage({
   onNavigate,
   onInspectEndpoint,
 }: TrafficFlowPageProps) {
+  const { t } = useI18n();
+
   if (loading && !overview) {
-    return <LoadingPanel label="Loading live traffic flow telemetry…" />;
+    return <LoadingPanel label={t('flow.loading')} />;
   }
 
   const stats: OverviewStats = overview ?? {
@@ -60,8 +63,8 @@ export function TrafficFlowPage({
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Live Traffic & Control Flow"
-        subtitle="Inspect real-time request routing from clients through caas-proxy, L1/L2 cache, upstream APIs, and the Control Plane analyzer — cluster-wide or per endpoint."
+        title={t('flow.pageTitle')}
+        subtitle={t('flow.pageSubtitle')}
       />
 
       <LiveTrafficFlowCard

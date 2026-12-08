@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
+import { useI18n } from '../context/I18nContext';
 import type { NavTab } from '../pages/OverviewPage';
 import { formatRelativeTime } from '../utils/format';
 
@@ -46,6 +47,7 @@ export function NotificationCenter({
   onClearAll,
   onSelectNotification,
 }: NotificationCenterProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -80,8 +82,12 @@ export function NotificationCenter({
             ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/45 dark:bg-rose-500/15 dark:text-rose-300'
             : ''
         }`}
-        title={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount > 1 ? 's' : ''}` : 'Notifications'}
-        aria-label="Notifications"
+        title={
+          unreadCount > 0
+            ? t(unreadCount === 1 ? 'notifCenter.unreadSingle' : 'notifCenter.unreadPlural', { count: unreadCount })
+            : t('notifCenter.ariaLabel')
+        }
+        aria-label={t('notifCenter.ariaLabel')}
         aria-expanded={open}
       >
         <Bell className="h-3.5 w-3.5" />
@@ -104,11 +110,11 @@ export function NotificationCenter({
             <div className="flex items-center gap-2">
               <Bell className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Alerts &amp; Notifications
+                {t('notifCenter.title')}
               </h3>
               {unreadCount > 0 && (
                 <span className="rounded-full bg-sky-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                  {unreadCount} new
+                  {t('notifCenter.newBadge', { count: unreadCount })}
                 </span>
               )}
             </div>
@@ -118,7 +124,7 @@ export function NotificationCenter({
                   type="button"
                   onClick={onMarkAllRead}
                   className="rounded-md p-1 text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                  title="Mark all as read"
+                  title={t('notifCenter.markAllRead')}
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
                 </button>
@@ -128,7 +134,7 @@ export function NotificationCenter({
                   type="button"
                   onClick={onClearAll}
                   className="rounded-md p-1 text-[11px] text-slate-500 transition hover:bg-slate-100 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-rose-400"
-                  title="Clear all notifications"
+                  title={t('notifCenter.clearAll')}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -141,10 +147,10 @@ export function NotificationCenter({
               <div className="px-4 py-8 text-center">
                 <Bell className="mx-auto h-6 w-6 text-slate-300 dark:text-slate-600" />
                 <p className="mt-2 text-xs font-medium text-slate-600 dark:text-slate-400">
-                  All caught up
+                  {t('notifCenter.emptyTitle')}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-500">
-                  New cache suggestions, auto-demotions, and proxy alerts will appear here.
+                  {t('notifCenter.emptyDesc')}
                 </p>
               </div>
             ) : (
@@ -199,7 +205,7 @@ export function NotificationCenter({
                       </p>
                       <div className="mt-1 flex items-center justify-between gap-2 text-[10px]">
                         <span className="text-slate-400 dark:text-slate-500">
-                          {formatRelativeTime(item.timestamp)}
+                          {formatRelativeTime(item.timestamp, t)}
                         </span>
                         {item.actionLabel && (
                           <span className="font-semibold text-sky-600 dark:text-sky-400">
@@ -246,6 +252,7 @@ export function GlobalAlertBanner({
   onOpenProxies,
   onOpenSuggestions,
 }: GlobalAlertBannerProps) {
+  const { t } = useI18n();
   const [dismissedBreakerSig, setDismissedBreakerSig] = useState<string | null>(null);
   const [dismissedProxyCount, setDismissedProxyCount] = useState<number>(0);
   const [dismissedPendingCount, setDismissedPendingCount] = useState<number>(0);
@@ -274,17 +281,19 @@ export function GlobalAlertBanner({
             <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
             <p className="min-w-0 leading-snug">
               <span className="font-semibold">
-                Circuit Breaker Auto-Demotion ({breakerCount} rule{breakerCount > 1 ? 's' : ''}):
+                {t(breakerCount === 1 ? 'banner.breaker.titleSingle' : 'banner.breaker.titlePlural', {
+                  count: breakerCount,
+                })}
               </span>{' '}
               {latestBreakerRoute ? (
                 <>
                   <code className="rounded bg-rose-100 px-1 py-0.5 font-mono text-[11px] dark:bg-rose-500/20">
                     {latestBreakerRoute}
                   </code>{' '}
-                  drifted beyond threshold and was demoted to Shadow Mode.
+                  {t('banner.breaker.withRoute')}
                 </>
               ) : (
-                'Live rule drift triggered automatic demotion to Shadow Mode.'
+                t('banner.breaker.generic')
               )}
             </p>
           </div>
@@ -294,20 +303,20 @@ export function GlobalAlertBanner({
               onClick={onOpenShadow}
               className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:bg-rose-500/25"
             >
-              Review Shadow
+              {t('banner.breaker.reviewShadow')}
             </button>
             <button
               type="button"
               onClick={onInspectBreaker}
               className="text-[11px] font-semibold text-rose-700 underline-offset-2 hover:underline dark:text-rose-300"
             >
-              View Alerts →
+              {t('banner.breaker.viewAlerts')}
             </button>
             <button
               type="button"
               onClick={() => setDismissedBreakerSig(breakerSig)}
               className="rounded p-0.5 text-rose-500 hover:bg-rose-200/60 hover:text-rose-900 dark:hover:bg-rose-500/20 dark:hover:text-rose-100"
-              aria-label="Dismiss circuit breaker banner"
+              aria-label={t('banner.breaker.dismissAria')}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -324,9 +333,11 @@ export function GlobalAlertBanner({
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <p>
               <span className="font-semibold">
-                {offlineProxyCount} Proxy Instance{offlineProxyCount > 1 ? 's' : ''} Offline:
+                {t(offlineProxyCount === 1 ? 'banner.proxy.titleSingle' : 'banner.proxy.titlePlural', {
+                  count: offlineProxyCount,
+                })}
               </span>{' '}
-              Heartbeat missed — check proxy connectivity and ruleset sync.
+              {t('banner.proxy.desc')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -335,13 +346,13 @@ export function GlobalAlertBanner({
               onClick={onOpenProxies}
               className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
             >
-              Inspect Proxies →
+              {t('banner.proxy.action')}
             </button>
             <button
               type="button"
               onClick={() => setDismissedProxyCount(offlineProxyCount)}
               className="rounded p-0.5 text-amber-600 hover:bg-amber-200/60 hover:text-amber-900 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
-              aria-label="Dismiss proxy alert banner"
+              aria-label={t('banner.proxy.dismissAria')}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -358,17 +369,19 @@ export function GlobalAlertBanner({
             <FlaskConical className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <p className="min-w-0 leading-snug">
               <span className="font-semibold">
-                {readyToPromoteCount} Shadow Rule{readyToPromoteCount > 1 ? 's' : ''} Ready to Promote:
+                {t(readyToPromoteCount === 1 ? 'banner.ready.titleSingle' : 'banner.ready.titlePlural', {
+                  count: readyToPromoteCount,
+                })}
               </span>{' '}
               {latestReadyRoute ? (
                 <>
                   <code className="rounded bg-emerald-100 px-1 py-0.5 font-mono text-[11px] dark:bg-emerald-500/20">
                     {latestReadyRoute}
                   </code>{' '}
-                  met sample, soak, and accuracy thresholds for Live promotion.
+                  {t('banner.ready.withRoute')}
                 </>
               ) : (
-                'Shadow validation met sample, soak, and accuracy thresholds for Live promotion.'
+                t('banner.ready.generic')
               )}
             </p>
           </div>
@@ -378,13 +391,13 @@ export function GlobalAlertBanner({
               onClick={onOpenShadow}
               className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
             >
-              Review &amp; Promote →
+              {t('banner.ready.action')}
             </button>
             <button
               type="button"
               onClick={() => setDismissedReadyCount(readyToPromoteCount)}
               className="rounded p-0.5 text-emerald-600 hover:bg-emerald-200/60 hover:text-emerald-900 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-100"
-              aria-label="Dismiss ready to promote banner"
+              aria-label={t('banner.ready.dismissAria')}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -401,9 +414,11 @@ export function GlobalAlertBanner({
             <Sparkles className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
             <p>
               <span className="font-semibold">
-                {pendingCount} Cache Suggestion{pendingCount > 1 ? 's' : ''} Ready for Review:
+                {t(pendingCount === 1 ? 'banner.suggestions.titleSingle' : 'banner.suggestions.titlePlural', {
+                  count: pendingCount,
+                })}
               </span>{' '}
-              Auto-discovered endpoints passed stability &amp; auth-safety checks.
+              {t('banner.suggestions.desc')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -412,13 +427,13 @@ export function GlobalAlertBanner({
               onClick={onOpenSuggestions}
               className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 transition hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
             >
-              Open Suggestions Inbox →
+              {t('banner.suggestions.action')}
             </button>
             <button
               type="button"
               onClick={() => setDismissedPendingCount(pendingCount)}
               className="rounded p-0.5 text-sky-500 hover:bg-sky-200/60 hover:text-sky-900 dark:hover:bg-sky-500/20 dark:hover:text-sky-100"
-              aria-label="Dismiss suggestions banner"
+              aria-label={t('banner.suggestions.dismissAria')}
             >
               <X className="h-3.5 w-3.5" />
             </button>

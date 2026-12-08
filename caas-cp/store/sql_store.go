@@ -230,7 +230,8 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			sample_paths_json TEXT NOT NULL DEFAULT '[]',
 			detected_vary_headers_json TEXT NOT NULL DEFAULT '[]',
 			has_request_body BOOLEAN NOT NULL DEFAULT FALSE,
-			block_reason TEXT NOT NULL DEFAULT ''
+			block_reason TEXT NOT NULL DEFAULT '',
+			hidden BOOLEAN NOT NULL DEFAULT FALSE
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_endpoints_service_safety ON endpoints (service_id, auth_safety)`,
 		`CREATE TABLE IF NOT EXISTS suggestions (
@@ -376,6 +377,7 @@ func (s *SQLStore) migrateEndpointColumns(ctx context.Context) error {
 		{"proxy_overhead_p95_ms", "DOUBLE PRECISION NOT NULL DEFAULT 0"},
 		{"detected_vary_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"has_request_body", "BOOLEAN NOT NULL DEFAULT FALSE"},
+		{"hidden", "BOOLEAN NOT NULL DEFAULT FALSE"},
 	}
 	for _, m := range migrations {
 		var stmt string
@@ -1052,7 +1054,7 @@ func (s *SQLStore) GetEndpoint(ctx context.Context, id string) (*schemas.Endpoin
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, block_reason
+		       detected_vary_headers_json, has_request_body, block_reason, hidden
 		FROM endpoints WHERE id = ?
 	`)
 	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
@@ -1086,7 +1088,7 @@ func (s *SQLStore) ListEndpoints(ctx context.Context, serviceID, authSafety stri
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, block_reason
+		       detected_vary_headers_json, has_request_body, block_reason, hidden
 		FROM endpoints
 	`
 	if len(conds) > 0 {
@@ -1111,6 +1113,38 @@ func (s *SQLStore) ListEndpoints(ctx context.Context, serviceID, authSafety stri
 	return out, rows.Err()
 }
 
+func (s *SQLStore) SetEndpointHidden(ctx context.Context, id string, hidden bool) (*schemas.EndpointProfile, error) {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	res, err := s.db.ExecContext(ctx, s.rebind(`UPDATE endpoints SET hidden = ? WHERE id = ?`), hidden, id)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, ErrNotFound
+	}
+
+	q := s.rebind(`
+		SELECT id, service_id, method, route_template, total_requests, distinct_keys,
+		       distinct_auth_identities, auth_safety, auth_safety_note, hash_changes_observed,
+		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
+		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
+		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
+		       detected_vary_headers_json, has_request_body, block_reason, hidden
+		FROM endpoints WHERE id = ?
+	`)
+	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ep, nil
+}
+
 func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 	var ep schemas.EndpointProfile
 	var firstSeen, lastSeen, samplePathsJSON, varyHeadersJSON string
@@ -1121,7 +1155,7 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 		&ep.LatencyP50MS, &ep.LatencyP95MS, &ep.ProxyOverheadP50MS, &ep.ProxyOverheadP95MS,
 		&ep.RequestsPerMinute, &ep.CacheableStatusRatio,
 		&ep.ErrorRate, &ep.AvgResponseBytes, &firstSeen, &lastSeen, &samplePathsJSON,
-		&varyHeadersJSON, &ep.HasRequestBody, &ep.BlockReason,
+		&varyHeadersJSON, &ep.HasRequestBody, &ep.BlockReason, &ep.Hidden,
 	)
 	if err != nil {
 		return ep, err

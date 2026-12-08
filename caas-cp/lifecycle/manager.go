@@ -431,9 +431,12 @@ func (m *Manager) UpsertService(ctx context.Context, req schemas.CreateServiceRe
 	if req.Upstream == "" {
 		return nil, fmt.Errorf("%w: upstream is required", ErrValidation)
 	}
+	if !strings.Contains(req.Upstream, "://") && strings.Contains(req.Upstream, ":") {
+		req.Upstream = "http://" + req.Upstream
+	}
 	parsedURL, err := url.Parse(req.Upstream)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		return nil, fmt.Errorf("%w: upstream must be a valid http:// or https:// URL", ErrValidation)
+		return nil, fmt.Errorf("%w: upstream must be a valid host:port or http(s):// URL", ErrValidation)
 	}
 
 	svc := schemas.ServiceRoute{
@@ -1456,6 +1459,53 @@ func (m *Manager) ListRulesWithStats(ctx context.Context, phase, serviceID strin
 	}, nil
 }
 
+// UpdateEndpoint toggles operator-controlled visibility for a discovered endpoint.
+// When hidden=true, any active cache rule is immediately switched to Proxy (paused) mode
+// and any pending suggestion is dismissed so traffic continues proxying directly to upstream.
+func (m *Manager) UpdateEndpoint(ctx context.Context, id string, req schemas.UpdateEndpointRequest) (*schemas.EndpointProfile, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("%w: endpoint id is required", ErrValidation)
+	}
+	if req.Hidden == nil {
+		return m.repo.GetEndpoint(ctx, id)
+	}
+
+	ep, err := m.repo.SetEndpointHidden(ctx, id, *req.Hidden)
+	if err != nil {
+		return nil, err
+	}
+
+	if *req.Hidden {
+		// Ensure the endpoint stays in Proxy mode (no caching) while hidden.
+		if rule, err := m.repo.GetRuleByEndpoint(ctx, ep.ServiceID, ep.Method, ep.RouteTemplate); err == nil && rule != nil {
+			if rule.Phase != schemas.PhasePaused {
+				if _, err := m.RollbackRule(ctx, rule.RuleID, schemas.RollbackRuleRequest{
+					TargetPhase: schemas.PhasePaused,
+					Reason:      "endpoint_hidden",
+				}); err != nil {
+					log.Printf("caas-cp lifecycle: failed to pause rule %s for hidden endpoint %s: %v", rule.RuleID, ep.ID, err)
+				}
+			}
+		}
+		// Dismiss any pending suggestion so hidden endpoints stay out of the inbox.
+		if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
+			if sug.Status == schemas.SuggestionPending {
+				_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionDismissed, sug.RuleID)
+			}
+		}
+	} else {
+		// When unhiding, restore a previously dismissed suggestion (without an active rule) back to pending.
+		if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
+			if sug.Status == schemas.SuggestionDismissed && sug.RuleID == "" {
+				_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionPending, "")
+			}
+		}
+	}
+
+	return ep, nil
+}
+
 func (m *Manager) GetRuleWithStatsByEndpoint(ctx context.Context, serviceID, method, routeTemplate string) (*schemas.RuleWithStats, error) {
 	rule, err := m.repo.GetRuleByEndpoint(ctx, serviceID, method, routeTemplate)
 	if errors.Is(err, store.ErrNotFound) {
@@ -1508,10 +1558,14 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 	var overheadWeightedReqs int64
 	var overheadP50Sum float64
 	var overheadP95Sum float64
+	var visibleEndpoints int
 	for i := range endpoints {
 		ep := &endpoints[i]
 		epByKey[endpointKey(ep.ServiceID, ep.Method, ep.RouteTemplate)] = ep
 		epByID[ep.ID] = ep
+		if !ep.Hidden {
+			visibleEndpoints++
+		}
 		totalEndpointRequests += ep.TotalRequests
 		if ep.TotalRequests > 0 && (ep.ProxyOverheadP50MS > 0 || ep.ProxyOverheadP95MS > 0) {
 			overheadWeightedReqs += ep.TotalRequests
@@ -1664,7 +1718,7 @@ func (m *Manager) Overview(ctx context.Context) (*schemas.OverviewStats, error) 
 	return &schemas.OverviewStats{
 		ConnectedProxies:     m.ConnectedProxies(),
 		ServicesCount:        len(services),
-		DiscoveredEndpoints:  len(endpoints),
+		DiscoveredEndpoints:  visibleEndpoints,
 		PendingSuggestions:   pendingSuggestions,
 		ShadowRulesCount:     shadowCount,
 		LiveRulesCount:       liveCount,

@@ -597,6 +597,11 @@ func (a *Analyzer) evaluateAndPersist(ctx context.Context, epID string) error {
 		return fmt.Errorf("upsert endpoint %s: %w", epID, err)
 	}
 
+	// Keep hidden endpoints in proxy-only mode: do not generate suggestions or trigger auto-shadow.
+	if stored, err := a.repo.GetEndpoint(ctx, epID); err == nil && stored != nil && stored.Hidden {
+		return nil
+	}
+
 	if suggestion != nil {
 		if err := a.repo.UpsertSuggestion(ctx, *suggestion); err != nil {
 			return fmt.Errorf("upsert suggestion %s: %w", suggestion.ID, err)

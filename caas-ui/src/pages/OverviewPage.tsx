@@ -38,6 +38,7 @@ import { api, DEFAULT_CACHE_BENEFITS } from '../api/client';
 import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
 import { AuthSafetyBadge, MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -87,6 +88,7 @@ export function OverviewPage({
   onInspectEndpoint,
 }: OverviewPageProps) {
   const { isDark } = useTheme();
+  const { t } = useI18n();
   const { notify } = useToast();
   const [chartMode, setChartMode] = useState<'trend' | 'rules'>('trend');
   const [breakerTab, setBreakerTab] = useState<'active' | 'history'>('active');
@@ -113,10 +115,10 @@ export function OverviewPage({
     setDismissingId(ev.id);
     try {
       await api.dismissBreakerEvent(ev.id);
-      notify('info', 'Circuit-breaker alert dismissed', `${ev.service_id} ${ev.route_template}`);
+      notify('info', t('overview.breaker.toastDismissed'), `${ev.service_id} ${ev.route_template}`);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to dismiss alert', err instanceof Error ? err.message : undefined);
+      notify('error', t('overview.breaker.toastDismissFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setDismissingId(null);
     }
@@ -126,10 +128,10 @@ export function OverviewPage({
     setDismissingAll(true);
     try {
       await api.dismissAllBreakerEvents();
-      notify('info', 'All circuit-breaker alerts dismissed');
+      notify('info', t('overview.breaker.toastDismissAll'));
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to dismiss alerts', err instanceof Error ? err.message : undefined);
+      notify('error', t('overview.breaker.toastDismissAllFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setDismissingAll(false);
     }
@@ -212,22 +214,23 @@ export function OverviewPage({
     const pending = overview?.pending_suggestions ?? 0;
     const blocked = endpoints.filter(
       (e) =>
-        Boolean(e.block_reason) ||
-        e.auth_safety === 'personalized_private' ||
-        e.auth_safety === 'explicit_no_cache',
+        !e.hidden &&
+        (Boolean(e.block_reason) ||
+          e.auth_safety === 'personalized_private' ||
+          e.auth_safety === 'explicit_no_cache'),
     ).length;
 
     return [
-      { name: 'Live Rules', value: live, color: '#10b981' },
-      { name: 'Shadow Rules', value: shadow, color: '#6366f1' },
-      { name: 'Pending Suggestions', value: pending, color: '#0ea5e9' },
-      { name: 'Proxy Rules', value: paused, color: '#64748b' },
-      { name: 'Blocked Endpoints', value: blocked, color: '#f43f5e' },
+      { name: t('overview.lifecycle.liveRules'), value: live, color: '#10b981' },
+      { name: t('overview.lifecycle.shadowRules'), value: shadow, color: '#6366f1' },
+      { name: t('overview.lifecycle.pendingSuggestions'), value: pending, color: '#0ea5e9' },
+      { name: t('overview.lifecycle.proxyRules'), value: paused, color: '#64748b' },
+      { name: t('overview.lifecycle.blockedEndpoints'), value: blocked, color: '#f43f5e' },
     ].filter((d) => d.value > 0);
-  }, [overview, rules, endpoints]);
+  }, [overview, rules, endpoints, t]);
 
   if (loading && !overview) {
-    return <LoadingPanel label="Loading Control Plane overview…" />;
+    return <LoadingPanel label={t('overview.loading')} />;
   }
 
   const stats = overview ?? {
@@ -254,8 +257,8 @@ export function OverviewPage({
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Control Plane Overview"
-        subtitle="Real-time proxy cache performance, shadow validation telemetry, and live canary circuit-breaker guardrails."
+        title={t('overview.title')}
+        subtitle={t('overview.subtitle')}
       />
 
       {/* Cache Impact & Benefits */}
@@ -267,10 +270,10 @@ export function OverviewPage({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Cache Impact &amp; Benefits
+                {t('overview.impact.title')}
               </h2>
               <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                Measured upstream traffic eliminated, wait time saved, and payload volume offloaded across active rules
+                {t('overview.impact.subtitle')}
               </p>
             </div>
           </div>
@@ -286,7 +289,7 @@ export function OverviewPage({
                 benefits.upstream_requests_avoided > 0 ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-slate-400 dark:bg-slate-500'
               }`}
             />
-            {benefits.upstream_requests_avoided > 0 ? 'Active Offload' : 'Awaiting Hits'}
+            {benefits.upstream_requests_avoided > 0 ? t('overview.impact.activeOffload') : t('overview.impact.awaitingHits')}
           </span>
         </div>
 
@@ -294,7 +297,9 @@ export function OverviewPage({
           {/* 1. Upstream Traffic Reduced */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Upstream Traffic Reduced</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t('overview.impact.trafficReduced')}
+              </span>
               <span
                 className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                   benefits.traffic_reduction_pct > 0
@@ -309,17 +314,21 @@ export function OverviewPage({
               <span className="font-mono text-2xl font-bold tracking-tight text-emerald-700 dark:text-emerald-300">
                 {formatNumber(benefits.upstream_requests_avoided)}
               </span>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">calls avoided</span>
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                {t('overview.impact.callsAvoided')}
+              </span>
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              of <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{formatNumber(benefits.total_requests_observed)}</span> total requests observed
+              {t('overview.impact.ofTotalObserved', { count: formatNumber(benefits.total_requests_observed) })}
             </p>
           </div>
 
           {/* 2. Total Time Saved */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Total Time Saved</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t('overview.impact.totalTimeSaved')}
+              </span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-600 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
                 <Clock className="h-3.5 w-3.5" />
               </div>
@@ -330,18 +339,16 @@ export function OverviewPage({
               </span>
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Wait time eliminated ·{' '}
-              <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                -{benefits.latency_reduction_pct.toFixed(1)}%
-              </span>{' '}
-              latency
+              {t('overview.impact.waitTimeEliminated', { pct: `-${benefits.latency_reduction_pct.toFixed(1)}%` })}
             </p>
           </div>
 
           {/* 3. Avg Latency (Before -> After) */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Avg Latency (Before → After)</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t('overview.impact.avgLatency')}
+              </span>
               {hasBaselineLatency && benefits.latency_reduction_pct > 0 ? (
                 <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
                   -{benefits.latency_reduction_pct.toFixed(1)}%
@@ -369,15 +376,17 @@ export function OverviewPage({
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               {hasBaselineLatency
-                ? `Baseline upstream vs served (${formatLatency(latencySavedPerReq)} faster/req)`
-                : 'Baseline upstream vs served on cached routes'}
+                ? t('overview.impact.baselineVsServedFaster', { latency: formatLatency(latencySavedPerReq) })
+                : t('overview.impact.baselineVsServedDefault')}
             </p>
           </div>
 
           {/* 4. Upstream Bandwidth Saved */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Upstream Bandwidth Saved</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t('overview.impact.bandwidthSaved')}
+              </span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-400">
                 <HardDriveDownload className="h-3.5 w-3.5" />
               </div>
@@ -388,14 +397,16 @@ export function OverviewPage({
               </span>
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Payload volume offloaded from upstream APIs
+              {t('overview.impact.bandwidthDesc')}
             </p>
           </div>
 
           {/* 5. Proxy Layer Cost (Overhead) */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white/95 p-4 shadow-sm shadow-slate-900/5 dark:border-slate-800/90 dark:bg-surface-900/90 dark:shadow-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Proxy Layer Overhead</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t('overview.impact.proxyOverhead')}
+              </span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">
                 <Gauge className="h-3.5 w-3.5" />
               </div>
@@ -416,11 +427,13 @@ export function OverviewPage({
                     {formatLatency(benefits.p95_proxy_overhead_ms)}
                   </span>
                   {hasBaselineLatency && benefits.avg_baseline_latency_ms > 0
-                    ? ` · ${((benefits.avg_proxy_overhead_ms / benefits.avg_baseline_latency_ms) * 100).toFixed(2)}% of upstream`
-                    : ' · added in front of upstream'}
+                    ? t('overview.impact.ofUpstream', {
+                        pct: ((benefits.avg_proxy_overhead_ms / benefits.avg_baseline_latency_ms) * 100).toFixed(2),
+                      })
+                    : t('overview.impact.addedInFront')}
                 </>
               ) : (
-                'Added latency in front of upstream APIs'
+                t('overview.impact.addedLatencyDefault')
               )}
             </p>
           </div>
@@ -435,27 +448,32 @@ export function OverviewPage({
               </div>
               <div className="text-xs text-slate-700 dark:text-slate-200">
                 <span className="mr-2 inline-flex rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
-                  Untapped Cache Potential
+                  {t('overview.potential.badge')}
                 </span>
                 <span>
-                  Promoting{' '}
-                  <strong className="font-mono text-slate-900 dark:text-white">
-                    {benefits.potential_suggestions_count}
-                  </strong>{' '}
-                  {stats.pending_suggestions > 0 && stats.shadow_rules_count > 0
-                    ? `pending/shadow ${benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'}`
-                    : stats.pending_suggestions > 0
-                      ? `pending ${benefits.potential_suggestions_count === 1 ? 'suggestion' : 'suggestions'}`
-                      : `shadow ${benefits.potential_suggestions_count === 1 ? 'rule' : 'rules'}`}{' '}
-                  could eliminate an extra{' '}
-                  <strong className="font-mono text-sky-700 dark:text-sky-300">
-                    ~{benefits.potential_saved_req_per_min.toFixed(1)} req/min
-                  </strong>{' '}
-                  and save{' '}
-                  <strong className="font-mono text-emerald-700 dark:text-emerald-300">
-                    ~{formatTimeSaved(benefits.potential_time_saved_ms_per_min)}/min
-                  </strong>{' '}
-                  of traffic time.
+                  {t('overview.potential.sentence', {
+                    count: benefits.potential_suggestions_count,
+                    kind:
+                      stats.pending_suggestions > 0 && stats.shadow_rules_count > 0
+                        ? t(
+                            benefits.potential_suggestions_count === 1
+                              ? 'overview.potential.pendingAndShadowSingle'
+                              : 'overview.potential.pendingAndShadowPlural',
+                          )
+                        : stats.pending_suggestions > 0
+                          ? t(
+                              benefits.potential_suggestions_count === 1
+                                ? 'overview.potential.pendingSingle'
+                                : 'overview.potential.pendingPlural',
+                            )
+                          : t(
+                              benefits.potential_suggestions_count === 1
+                                ? 'overview.potential.shadowSingle'
+                                : 'overview.potential.shadowPlural',
+                            ),
+                    rpm: benefits.potential_saved_req_per_min.toFixed(1),
+                    time: formatTimeSaved(benefits.potential_time_saved_ms_per_min),
+                  })}
                 </span>
               </div>
             </div>
@@ -465,7 +483,7 @@ export function OverviewPage({
                 onClick={() => onNavigate('suggestions')}
                 className="btn-primary shrink-0 !py-1.5 text-[11px]"
               >
-                Review Suggestions
+                {t('overview.potential.reviewSuggestions')}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             ) : (
@@ -474,7 +492,7 @@ export function OverviewPage({
                 onClick={() => onNavigate('shadow')}
                 className="btn-primary shrink-0 !py-1.5 text-[11px]"
               >
-                Review Shadow Rules
+                {t('overview.potential.reviewShadow')}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}
@@ -485,34 +503,47 @@ export function OverviewPage({
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          label="Overall Cache Hit Rate"
+          label={t('overview.kpi.hitRate')}
           value={formatRatePct(stats.overall_hit_rate)}
-          subtext={`${formatNumber(stats.total_cache_hits)} hits · ${formatNumber(stats.total_cache_misses)} misses`}
+          subtext={t('overview.kpi.hitsMisses', {
+            hits: formatNumber(stats.total_cache_hits),
+            misses: formatNumber(stats.total_cache_misses),
+          })}
           icon={Zap}
           accent="emerald"
           onClick={() => onNavigate('live')}
         />
         <KpiCard
-          label="Avg Shadow Accuracy"
+          label={t('overview.kpi.shadowAccuracy')}
           value={formatRatePct(stats.avg_shadow_accuracy)}
-          subtext={`${stats.shadow_rules_count} active shadow ${stats.shadow_rules_count === 1 ? 'rule' : 'rules'}`}
+          subtext={t(
+            stats.shadow_rules_count === 1 ? 'overview.kpi.activeShadowSingle' : 'overview.kpi.activeShadowPlural',
+            { count: stats.shadow_rules_count },
+          )}
           icon={FlaskConical}
           accent="indigo"
           onClick={() => onNavigate('shadow')}
         />
         <KpiCard
-          label="Est. Saved Upstream"
+          label={t('overview.kpi.savedUpstream')}
           value={`${stats.estimated_saved_req_per_min.toFixed(1)}`}
-          unit="req/min"
-          subtext={totalRequests > 0 ? `${formatNumber(totalRequests)} evaluated requests` : 'Awaiting live cache hits'}
+          unit={t('overview.kpi.reqPerMin')}
+          subtext={
+            totalRequests > 0
+              ? t('overview.kpi.evaluatedRequests', { count: formatNumber(totalRequests) })
+              : t('overview.kpi.awaitingLiveHits')
+          }
           icon={Gauge}
           accent="sky"
           onClick={() => onNavigate('live')}
         />
         <KpiCard
-          label="Connected Proxies"
+          label={t('overview.kpi.connectedProxies')}
           value={String(stats.connected_proxies)}
-          subtext={`${stats.services_count} services · ${stats.discovered_endpoints} endpoints`}
+          subtext={t('overview.kpi.servicesEndpoints', {
+            services: stats.services_count,
+            endpoints: stats.discovered_endpoints,
+          })}
           icon={Server}
           accent="cyan"
           onClick={() => onNavigate('proxies')}
@@ -522,28 +553,28 @@ export function OverviewPage({
       {/* Pipeline Status Bar */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <PipelinePill
-          label="Live Rules"
+          label={t('overview.pipeline.liveRules')}
           count={stats.live_rules_count}
           color="emerald"
           icon={Radio}
           onClick={() => onNavigate('live')}
         />
         <PipelinePill
-          label="Shadow Validation"
+          label={t('overview.pipeline.shadowValidation')}
           count={stats.shadow_rules_count}
           color="indigo"
           icon={FlaskConical}
           onClick={() => onNavigate('shadow')}
         />
         <PipelinePill
-          label="Pending Suggestions"
+          label={t('overview.pipeline.pendingSuggestions')}
           count={stats.pending_suggestions}
           color="sky"
           icon={Sparkles}
           onClick={() => onNavigate('suggestions')}
         />
         <PipelinePill
-          label="Active Breaker Alerts"
+          label={t('overview.pipeline.activeBreakers')}
           count={activeBreakerEvents.length}
           color={activeBreakerEvents.length > 0 ? 'rose' : 'slate'}
           icon={ShieldAlert}
@@ -558,12 +589,10 @@ export function OverviewPage({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {chartMode === 'trend' ? 'Live Cache Hits vs Misses' : 'Per-Rule Cache Distribution'}
+                {chartMode === 'trend' ? t('overview.chart.liveHitsVsMisses') : t('overview.chart.perRuleDistribution')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {chartMode === 'trend'
-                  ? 'Rolling telemetry captured across live polling intervals'
-                  : 'L1 Hits, L2 Hits, Misses, and Stale-on-Error responses per rule'}
+                {chartMode === 'trend' ? t('overview.chart.trendSubtitle') : t('overview.chart.rulesSubtitle')}
               </p>
             </div>
             <div className="inline-flex rounded-lg border border-slate-200 bg-surface-850 p-0.5 text-[11px] dark:border-slate-800 dark:bg-surface-950">
@@ -576,7 +605,7 @@ export function OverviewPage({
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                Live Trend
+                {t('overview.chart.liveTrend')}
               </button>
               <button
                 type="button"
@@ -587,7 +616,7 @@ export function OverviewPage({
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                By Rule
+                {t('overview.chart.byRule')}
               </button>
             </div>
           </div>
@@ -597,7 +626,7 @@ export function OverviewPage({
               trendHistory.length < 2 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
                   <Activity className="h-5 w-5 text-slate-400 dark:text-slate-600" />
-                  <p>Collecting live telemetry samples (updates every 3s)…</p>
+                  <p>{t('overview.chart.collecting')}</p>
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
@@ -620,7 +649,7 @@ export function OverviewPage({
                     <Area
                       type="monotone"
                       dataKey="hits"
-                      name="Cache Hits"
+                      name={t('overview.chart.cacheHits')}
                       stroke="#10b981"
                       strokeWidth={2}
                       fill="url(#hitsGrad)"
@@ -628,7 +657,7 @@ export function OverviewPage({
                     <Area
                       type="monotone"
                       dataKey="misses"
-                      name="Cache Misses"
+                      name={t('overview.chart.cacheMisses')}
                       stroke="#f59e0b"
                       strokeWidth={2}
                       fill="url(#missGrad)"
@@ -639,7 +668,7 @@ export function OverviewPage({
             ) : ruleHitsData.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
                 <Cpu className="h-5 w-5 text-slate-400 dark:text-slate-600" />
-                <p>No active rules yet. Move a suggestion into Shadow or Live to view breakdown.</p>
+                <p>{t('overview.chart.noActiveRules')}</p>
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -649,10 +678,10 @@ export function OverviewPage({
                   <YAxis tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} />
                   <Tooltip contentStyle={tooltipStyle} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar dataKey="hitL1" name="L1 Hits" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="hitL2" name="L2 Hits" stackId="a" fill="#06b6d4" />
-                  <Bar dataKey="miss" name="Misses" stackId="a" fill="#f59e0b" />
-                  <Bar dataKey="stale" name="Stale-if-Error" stackId="a" fill="#a855f7" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="hitL1" name={t('overview.chart.l1Hits')} stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="hitL2" name={t('overview.chart.l2Hits')} stackId="a" fill="#06b6d4" />
+                  <Bar dataKey="miss" name={t('overview.chart.misses')} stackId="a" fill="#f59e0b" />
+                  <Bar dataKey="stale" name={t('overview.chart.staleIfError')} stackId="a" fill="#a855f7" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -662,14 +691,14 @@ export function OverviewPage({
         {/* Rule Lifecycle Breakdown */}
         <div className="card p-5">
           <div className="mb-3">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Lifecycle Breakdown</h2>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Rules & endpoints across discovery phases</p>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('overview.lifecycle.title')}</h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{t('overview.lifecycle.subtitle')}</p>
           </div>
 
           {phaseBreakdown.length === 0 ? (
             <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
               <Sparkles className="h-5 w-5 text-slate-400 dark:text-slate-600" />
-              <p>Send traffic through caas-proxy to discover endpoints and generate suggestions.</p>
+              <p>{t('overview.lifecycle.empty')}</p>
             </div>
           ) : (
             <div className="flex h-64 flex-col justify-between">
@@ -733,9 +762,9 @@ export function OverviewPage({
               <AlertOctagon className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Circuit-Breaker Alerts</h2>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('overview.breaker.title')}</h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Automatic Live → Shadow demotions triggered by canary response drift or error anomalies
+                {t('overview.breaker.subtitle')}
               </p>
             </div>
           </div>
@@ -751,7 +780,7 @@ export function OverviewPage({
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
-                  Active ({activeBreakerEvents.length})
+                  {t('overview.breaker.tabActive', { count: activeBreakerEvents.length })}
                 </button>
                 <button
                   type="button"
@@ -762,13 +791,13 @@ export function OverviewPage({
                       : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
-                  History ({mergedBreakerEvents.length})
+                  {t('overview.breaker.tabHistory', { count: mergedBreakerEvents.length })}
                 </button>
               </div>
             )}
             {activeBreakerEvents.length > 0 && (
               <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300">
-                {activeBreakerEvents.length} active
+                {t('overview.breaker.activeBadge', { count: activeBreakerEvents.length })}
               </span>
             )}
             {mergedBreakerEvents.length > 0 && (
@@ -777,10 +806,10 @@ export function OverviewPage({
                 disabled={dismissingAll || dismissingId !== null}
                 onClick={() => void handleDismissAllAlerts()}
                 className="btn-ghost !py-1 text-[11px] text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
-                title="Dismiss all circuit-breaker alerts"
+                title={t('overview.breaker.dismissAllTitle')}
               >
                 {dismissingAll ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
-                Dismiss All
+                {t('overview.breaker.dismissAll')}
               </button>
             )}
           </div>
@@ -789,10 +818,10 @@ export function OverviewPage({
         {displayedBreakerEvents.length === 0 ? (
           <div className="px-5 py-8 text-center">
             <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              All Live rules operating within canary drift guardrails
+              {t('overview.breaker.allGoodTitle')}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              If an upstream endpoint changes behavior unexpectedly, CaaS automatically demotes the rule back to Shadow and surfaces an alert here.
+              {t('overview.breaker.allGoodDesc')}
             </p>
             {mergedBreakerEvents.length > 0 && breakerTab === 'active' && (
               <button
@@ -800,7 +829,12 @@ export function OverviewPage({
                 onClick={() => setBreakerTab('history')}
                 className="mt-3 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline dark:text-sky-400"
               >
-                View {mergedBreakerEvents.length} resolved past {mergedBreakerEvents.length === 1 ? 'event' : 'events'} →
+                {t(
+                  mergedBreakerEvents.length === 1
+                    ? 'overview.breaker.viewPastSingle'
+                    : 'overview.breaker.viewPastPlural',
+                  { count: mergedBreakerEvents.length },
+                )}
               </button>
             )}
           </div>
@@ -832,7 +866,7 @@ export function OverviewPage({
                           })
                         }
                         className="font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                        title="Inspect endpoint details"
+                        title={t('overview.breaker.inspectDetails')}
                       >
                         {ev.route_template}
                       </button>
@@ -849,41 +883,47 @@ export function OverviewPage({
                       </span>
                       {!isActive && (
                         <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
-                          {isNowLive ? 'Resolved · Now Live' : 'Resolved'}
+                          {isNowLive ? t('overview.breaker.resolvedNowLive') : t('overview.breaker.resolved')}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-700 dark:text-slate-300">
-                      {describeStatusReason(ev.reason, {
-                        driftRate: ev.drift_rate,
-                        maxDriftRate: currentRule?.max_drift_rate,
-                        sampleCount: ev.sample_count,
-                      }).detail}
+                      {describeStatusReason(
+                        ev.reason,
+                        {
+                          driftRate: ev.drift_rate,
+                          maxDriftRate: currentRule?.max_drift_rate,
+                          sampleCount: ev.sample_count,
+                        },
+                        t,
+                      ).detail}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{formatRelativeTime(ev.timestamp)}</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {formatRelativeTime(ev.timestamp, t)}
+                    </span>
                     <button
                       type="button"
                       onClick={() => onNavigate(isNowLive ? 'live' : 'shadow')}
                       className="btn-secondary !py-1 text-[11px]"
                     >
-                      {isNowLive ? 'View in Live' : 'Inspect in Shadow'}
+                      {isNowLive ? t('overview.breaker.viewInLive') : t('overview.breaker.inspectInShadow')}
                     </button>
                     <button
                       type="button"
                       disabled={dismissingId === ev.id || dismissingAll}
                       onClick={() => void handleDismissAlert(ev)}
                       className="btn-ghost !px-2 !py-1 text-[11px] text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
-                      title="Dismiss this alert"
-                      aria-label={`Dismiss alert for ${ev.route_template}`}
+                      title={t('overview.breaker.dismissThis')}
+                      aria-label={t('overview.breaker.dismissAria', { route: ev.route_template })}
                     >
                       {dismissingId === ev.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <X className="h-3.5 w-3.5" />
                       )}
-                      Dismiss
+                      {t('common.dismiss')}
                     </button>
                   </div>
                 </div>
@@ -894,13 +934,16 @@ export function OverviewPage({
       </div>
 
       {/* Top Observed Endpoints Quick-Inspect */}
-      {endpoints.length > 0 && (
+      {(() => {
+        const visibleEndpoints = endpoints.filter((ep) => !ep.hidden);
+        if (visibleEndpoints.length === 0) return null;
+        return (
         <div className="card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/90 dark:bg-surface-850/60">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Observed Endpoints</h2>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('overview.endpoints.title')}</h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Click any endpoint name to inspect concrete keys, TTL tradeoff simulations, and recent requests
+                {t('overview.endpoints.subtitle')}
               </p>
             </div>
             <button
@@ -908,11 +951,11 @@ export function OverviewPage({
               onClick={() => onNavigate('endpoints')}
               className="btn-secondary !py-1 text-[11px]"
             >
-              View all ({endpoints.length})
+              {t('overview.endpoints.viewAll', { count: visibleEndpoints.length })}
             </button>
           </div>
           <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
-            {[...endpoints]
+            {[...visibleEndpoints]
               .sort((a, b) => b.total_requests - a.total_requests)
               .slice(0, 6)
               .map((ep) => (
@@ -937,22 +980,25 @@ export function OverviewPage({
                     <AuthSafetyBadge safety={ep.auth_safety} note={ep.auth_safety_note} compact />
                   </div>
                   <div className="flex items-center gap-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                    <span>{formatNumber(ep.total_requests)} reqs</span>
+                    <span>{t('overview.endpoints.reqs', { count: formatNumber(ep.total_requests) })}</span>
                     <span className="hidden sm:inline">p50 {formatDuration(ep.stability_p50_seconds)}</span>
                     <span className="hidden md:inline">{formatLatency(ep.latency_p95_ms)} p95</span>
-                    <span className="font-sans font-medium text-sky-600 dark:text-sky-400">Details →</span>
+                    <span className="font-sans font-medium text-sky-600 dark:text-sky-400">
+                      {t('overview.endpoints.details')}
+                    </span>
                   </div>
                 </div>
               ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Quick Empty Onboarding hint */}
       {stats.discovered_endpoints === 0 && (
         <EmptyState
-          title="No Traffic Observed Yet"
-          description="Route API traffic through caas-proxy to start discovering endpoints, measuring hash stability windows, and generating cache suggestions automatically."
+          title={t('overview.empty.title')}
+          description={t('overview.empty.desc')}
           icon={Activity}
         />
       )}

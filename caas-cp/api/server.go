@@ -81,6 +81,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/endpoints", s.handleListEndpoints)
 	s.mux.HandleFunc("GET /api/v1/endpoints/{id}", s.handleGetEndpoint)
+	s.mux.HandleFunc("PATCH /api/v1/endpoints/{id}", s.handleUpdateEndpoint)
 
 	s.mux.HandleFunc("GET /api/v1/suggestions", s.handleListSuggestions)
 	s.mux.HandleFunc("POST /api/v1/suggestions/{id}/shadow", s.handleShadowSuggestion)
@@ -361,6 +362,21 @@ func (s *Server) handleGetEndpoint(w http.ResponseWriter, r *http.Request) {
 		RecentEvents:     diag.RecentEvents,
 		BreakerEvents:    epBreakerEvents,
 	})
+}
+
+func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req schemas.UpdateEndpointRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ep, err := s.lifecycle.UpdateEndpoint(r.Context(), id, req)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ep)
 }
 
 func (s *Server) handleListSuggestions(w http.ResponseWriter, r *http.Request) {

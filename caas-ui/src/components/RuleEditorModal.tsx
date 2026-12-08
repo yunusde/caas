@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { CacheRule, CreateRuleRequest, RulePhase, RuleWithStats, UpdateRuleRequest } from '../api/types';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 
 interface RuleEditorModalProps {
@@ -23,6 +24,7 @@ export function RuleEditorModal({
   onClose,
   onSaved,
 }: RuleEditorModalProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [submitting, setSubmitting] = useState(false);
 
@@ -108,7 +110,7 @@ export function RuleEditorModal({
       let saved: RuleWithStats;
       if (mode === 'create') {
         if (!serviceId.trim() || !pathPattern.trim()) {
-          notify('error', 'Missing required fields', 'Service ID and Path Pattern are required.');
+          notify('error', t('ruleModal.errMissingTitle'), t('ruleModal.errMissingDesc'));
           setSubmitting(false);
           return;
         }
@@ -129,7 +131,7 @@ export function RuleEditorModal({
           phase,
         };
         saved = await api.createRule(payload);
-        notify('success', 'Rule created', `${saved.rule.method} ${saved.rule.route_template || saved.rule.path_pattern} (${saved.rule.phase})`);
+        notify('success', t('ruleModal.toastCreated'), `${saved.rule.method} ${saved.rule.route_template || saved.rule.path_pattern} (${saved.rule.phase})`);
       } else {
         if (!initialRule) return;
         const payload: UpdateRuleRequest = {
@@ -144,12 +146,20 @@ export function RuleEditorModal({
           cache_key_body_fields: includeRequestBody ? cacheKeyBodyFields : [],
         };
         saved = await api.updateRule(initialRule.rule_id, payload);
-        notify('success', 'Rule updated', `v${saved.rule.version} — TTL ${saved.rule.ttl_seconds}s synced to proxies.`);
+        notify(
+          'success',
+          t('ruleModal.toastUpdated'),
+          t('ruleModal.toastUpdatedDesc', { version: saved.rule.version, ttl: saved.rule.ttl_seconds }),
+        );
       }
       onSaved(saved);
       onClose();
     } catch (err) {
-      notify('error', mode === 'create' ? 'Failed to create rule' : 'Failed to update rule', err instanceof Error ? err.message : undefined);
+      notify(
+        'error',
+        mode === 'create' ? t('ruleModal.errCreate') : t('ruleModal.errUpdate'),
+        err instanceof Error ? err.message : undefined,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -161,7 +171,7 @@ export function RuleEditorModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {mode === 'create' ? 'Create Manual Cache Rule' : 'Edit Rule TTL & Guardrails'}
+              {mode === 'create' ? t('ruleModal.titleCreate') : t('ruleModal.titleEdit')}
             </h2>
             {mode === 'edit' && initialRule && (
               <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -183,7 +193,9 @@ export function RuleEditorModal({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Service ID *</label>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    {t('ruleModal.serviceIdLabel')}
+                  </label>
                   <input
                     list="caas-services-datalist"
                     value={serviceId}
@@ -199,7 +211,9 @@ export function RuleEditorModal({
                   </datalist>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">HTTP Method *</label>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    {t('ruleModal.httpMethodLabel')}
+                  </label>
                   <select value={method} onChange={(e) => setMethod(e.target.value)} className="input-field w-full font-mono">
                     <option value="GET">GET</option>
                     <option value="POST">POST</option>
@@ -215,7 +229,8 @@ export function RuleEditorModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    Path Pattern * <span className="text-slate-400 dark:text-slate-500">(exact, *, or ~regex)</span>
+                    {t('ruleModal.pathPatternLabel')}{' '}
+                    <span className="text-slate-400 dark:text-slate-500">{t('ruleModal.pathPatternHint')}</span>
                   </label>
                   <input
                     value={pathPattern}
@@ -227,7 +242,8 @@ export function RuleEditorModal({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    Route Template <span className="text-slate-400 dark:text-slate-500">(optional)</span>
+                    {t('ruleModal.routeTemplateLabel')}{' '}
+                    <span className="text-slate-400 dark:text-slate-500">({t('common.optional')})</span>
                   </label>
                   <input
                     value={routeTemplate}
@@ -239,7 +255,9 @@ export function RuleEditorModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Initial Rollout Phase</label>
+                <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  {t('ruleModal.initialPhase')}
+                </label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['shadow', 'live', 'paused'] as RulePhase[]).map((p) => (
                     <button
@@ -256,7 +274,7 @@ export function RuleEditorModal({
                           : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                       }`}
                     >
-                      {p === 'paused' ? 'proxy' : p}
+                      {t(`ruleModal.phase.${p}` as const)}
                     </button>
                   ))}
                 </div>
@@ -266,7 +284,9 @@ export function RuleEditorModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">TTL (seconds) *</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                {t('ruleModal.ttlLabel')}
+              </label>
               <input
                 type="number"
                 min={1}
@@ -284,7 +304,9 @@ export function RuleEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Stale-if-Error (seconds)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                {t('ruleModal.staleIfErrorLabel')}
+              </label>
               <input
                 type="number"
                 min={0}
@@ -299,8 +321,8 @@ export function RuleEditorModal({
           <div className="rounded-xl border border-slate-200 bg-surface-850/80 p-3 dark:border-slate-800 dark:bg-surface-950/70">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">Proactive Background Refresh (SWR)</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Refresh cache asynchronously before TTL expires</p>
+                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">{t('ruleModal.swrTitle')}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{t('ruleModal.swrDesc')}</p>
               </div>
               <button
                 type="button"
@@ -320,7 +342,9 @@ export function RuleEditorModal({
             </div>
             {enableSWR && (
               <div className="mt-3 flex items-center gap-3">
-                <label className="text-[11px] text-slate-600 dark:text-slate-400">Refresh Interval (s):</label>
+                <label className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {t('ruleModal.refreshInterval')}
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -329,14 +353,16 @@ export function RuleEditorModal({
                   onChange={(e) => setRefreshIntervalSeconds(e.target.value)}
                   className="input-field w-24 font-mono"
                 />
-                <span className="text-[11px] text-slate-500">Recommended ~80% of TTL</span>
+                <span className="text-[11px] text-slate-500">{t('ruleModal.refreshHint')}</span>
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Canary Sample Rate (%)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                {t('ruleModal.canaryRateLabel')}
+              </label>
               <input
                 type="number"
                 step="0.5"
@@ -348,7 +374,9 @@ export function RuleEditorModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Max Drift Threshold (%)</label>
+              <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                {t('ruleModal.maxDriftLabel')}
+              </label>
               <input
                 type="number"
                 step="0.5"
@@ -363,7 +391,8 @@ export function RuleEditorModal({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-              Vary Cache Key Headers <span className="text-slate-400 dark:text-slate-500">(comma-separated, non-auth headers)</span>
+              {t('ruleModal.varyHeadersLabel')}{' '}
+              <span className="text-slate-400 dark:text-slate-500">{t('ruleModal.varyHeadersHint')}</span>
             </label>
             <input
               value={cacheKeyHeadersRaw}
@@ -372,16 +401,18 @@ export function RuleEditorModal({
               className="input-field w-full font-mono"
             />
             <p className="mt-1 text-[10px] text-slate-500">
-              Sensitive auth headers (Authorization, Cookie, X-Api-Key) are forbidden in shared cache keys.
+              {t('ruleModal.varyHeadersNote')}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-surface-850/80 p-3 dark:border-slate-800 dark:bg-surface-950/70">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">Include Request Body in Cache Key</p>
+                <p className="text-xs font-medium text-slate-900 dark:text-slate-200">
+                  {t('ruleModal.includeBodyTitle')}
+                </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Canonical JSON hash (or raw bytes) for POST/RPC queries; empty bodies have no effect
+                  {t('ruleModal.includeBodyDesc')}
                 </p>
               </div>
               <button
@@ -403,7 +434,8 @@ export function RuleEditorModal({
             {includeRequestBody && (
               <div className="mt-3">
                 <label className="mb-1 block text-[11px] text-slate-600 dark:text-slate-400">
-                  Body JSONPath Subset <span className="text-slate-400 dark:text-slate-500">(optional; empty = full canonical body)</span>
+                  {t('ruleModal.bodyFieldsLabel')}{' '}
+                  <span className="text-slate-400 dark:text-slate-500">{t('ruleModal.bodyFieldsHint')}</span>
                 </label>
                 <input
                   value={cacheKeyBodyFieldsRaw}
@@ -417,11 +449,11 @@ export function RuleEditorModal({
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <button type="button" onClick={onClose} className="btn-secondary">
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" disabled={submitting} className="btn-primary">
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              {mode === 'create' ? 'Create Rule' : 'Save Changes'}
+              {mode === 'create' ? t('ruleModal.createBtn') : t('common.saveChanges')}
             </button>
           </div>
         </form>

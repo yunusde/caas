@@ -217,3 +217,8 @@ type ProxyActionResponse struct {
 	CachingDisabled bool   `json:"caching_disabled"`
 	RulesetVersion  int64  `json:"ruleset_version"`
 }
+
+// UpdateEndpointRequest updates operator-controlled visibility and proxy-only behavior for an endpoint.
+type UpdateEndpointRequest struct {
+	Hidden *bool `json:"hidden,omitempty"`
+}

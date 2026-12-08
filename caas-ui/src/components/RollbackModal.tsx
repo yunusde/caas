@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, RotateCcw, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { CacheRule, RuleWithStats } from '../api/types';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 
 interface RollbackModalProps {
@@ -11,6 +12,7 @@ interface RollbackModalProps {
 }
 
 export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [targetPhase, setTargetPhase] = useState<'shadow' | 'paused'>('shadow');
   const [reason, setReason] = useState('');
@@ -35,13 +37,16 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
       const phaseLabel = targetPhase === 'paused' ? 'proxy' : targetPhase;
       notify(
         'info',
-        `Rule rolled back to ${phaseLabel}`,
-        `${rule.method} ${rule.route_template || rule.path_pattern} is no longer serving cached responses.`,
+        t('rollbackModal.toastSuccessTitle', { phase: phaseLabel }),
+        t('rollbackModal.toastSuccessDesc', {
+          method: rule.method,
+          route: rule.route_template || rule.path_pattern,
+        }),
       );
       onRolledBack(updated);
       onClose();
     } catch (err) {
-      notify('error', 'Rollback failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('rollbackModal.toastError'), err instanceof Error ? err.message : undefined);
     } finally {
       setSubmitting(false);
     }
@@ -53,7 +58,7 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Demote / Rollback Live Cache Rule</h2>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('rollbackModal.title')}</h2>
           </div>
           <button
             type="button"
@@ -71,7 +76,9 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-700 dark:text-slate-300">Target Phase</label>
+            <label className="mb-1.5 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+              {t('rollbackModal.targetPhase')}
+            </label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -82,8 +89,8 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
                     : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                 }`}
               >
-                <p className="text-xs font-semibold">Shadow Mode</p>
-                <p className="mt-0.5 text-[10px] opacity-80">Keep validating accuracy silently</p>
+                <p className="text-xs font-semibold">{t('rollbackModal.shadowTitle')}</p>
+                <p className="mt-0.5 text-[10px] opacity-80">{t('rollbackModal.shadowDesc')}</p>
               </button>
               <button
                 type="button"
@@ -94,31 +101,32 @@ export function RollbackModal({ rule, onClose, onRolledBack }: RollbackModalProp
                     : 'border-slate-200 bg-surface-850 text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-slate-700'
                 }`}
               >
-                <p className="text-xs font-semibold">Proxy</p>
-                <p className="mt-0.5 text-[10px] opacity-80">Forward directly to upstream (no cache)</p>
+                <p className="text-xs font-semibold">{t('rollbackModal.proxyTitle')}</p>
+                <p className="mt-0.5 text-[10px] opacity-80">{t('rollbackModal.proxyDesc')}</p>
               </button>
             </div>
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-              Reason <span className="text-slate-400 dark:text-slate-500">(optional audit note)</span>
+              {t('rollbackModal.reasonLabel')}{' '}
+              <span className="text-slate-400 dark:text-slate-500">{t('rollbackModal.reasonOptional')}</span>
             </label>
             <input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. investigating upstream response drift"
+              placeholder={t('rollbackModal.reasonPlaceholder')}
               className="input-field w-full"
             />
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <button type="button" onClick={onClose} className="btn-secondary">
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" disabled={submitting} className="btn-amber">
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-              Confirm Rollback
+              {t('rollbackModal.confirm')}
             </button>
           </div>
         </form>

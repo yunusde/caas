@@ -121,6 +121,7 @@ export interface EndpointProfile {
   detected_vary_headers?: string[];
   has_request_body?: boolean;
   block_reason?: string;
+  hidden?: boolean;
 }
 
 export interface Suggestion {
@@ -408,6 +409,10 @@ export interface ListProxiesResponse {
 
 export interface UpdateProxyRequest {
   caching_disabled?: boolean;
+}
+
+export interface UpdateEndpointRequest {
+  hidden?: boolean;
 }
 
 export interface ProxyActionResponse {

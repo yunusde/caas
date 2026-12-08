@@ -7,6 +7,8 @@ import {
   Bot,
   Clock,
   Eraser,
+  Eye,
+  EyeOff,
   FlaskConical,
   Hash,
   KeyRound,
@@ -41,6 +43,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import type { EndpointDetailResponse } from '../api/types';
+import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -80,6 +83,7 @@ export function EndpointDetailDrawer({
   onActionComplete,
 }: EndpointDetailDrawerProps) {
   const { isDark } = useTheme();
+  const { t } = useI18n();
   const { notify } = useToast();
   const [detail, setDetail] = useState<EndpointDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -100,12 +104,12 @@ export function EndpointDetailDrawer({
       const data = await api.getEndpointDetail(id);
       setDetail(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load endpoint detail');
+      setError(err instanceof Error ? err.message : t('drawer.errLoad'));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!endpointId) {
@@ -213,11 +217,11 @@ export function EndpointDetailDrawer({
         enable_background_refresh: suggestion.enable_background_refresh,
         refresh_interval_seconds: suggestion.refresh_interval_seconds,
       });
-      notify('success', 'Rule entered Shadow Mode', `${suggestion.method} ${suggestion.route_template}`);
+      notify('success', t('drawer.toast.shadowEntered'), `${suggestion.method} ${suggestion.route_template}`);
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Failed to enter Shadow mode', err instanceof Error ? err.message : undefined);
+      notify('error', t('drawer.toast.shadowFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -228,11 +232,11 @@ export function EndpointDetailDrawer({
     setBusyAction('advise');
     try {
       await api.adviseSuggestion(suggestion.id);
-      notify('info', 'AI Advisor completed', 'Updated rationale and risk notes.');
+      notify('info', t('drawer.toast.aiCompleted'), t('drawer.toast.aiCompletedDesc'));
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'AI Advisor request failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('drawer.toast.aiFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -243,11 +247,11 @@ export function EndpointDetailDrawer({
     setBusyAction('promote');
     try {
       await api.promoteRule(ruleWithStats.rule.rule_id);
-      notify('success', 'Rule promoted to Live', `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`);
+      notify('success', t('drawer.toast.promoted'), `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`);
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Promote failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastPromoteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -264,13 +268,13 @@ export function EndpointDetailDrawer({
       });
       notify(
         'info',
-        wasLive ? 'Rule demoted to Shadow' : 'Rule moved to Shadow',
+        wasLive ? t('drawer.toast.demotedToShadow') : t('drawer.toast.movedToShadow'),
         `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`,
       );
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Failed to move rule to Shadow', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastMoveShadowFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -286,13 +290,13 @@ export function EndpointDetailDrawer({
       });
       notify(
         'info',
-        'Demoted to Proxy',
+        t('shadow.toastDemotedTitle'),
         `${ruleWithStats.rule.method} ${ruleWithStats.rule.route_template}`,
       );
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Failed to demote to proxy-only', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastDemoteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -303,11 +307,33 @@ export function EndpointDetailDrawer({
     setBusyAction('purge');
     try {
       const res = await api.purgeRule(ruleWithStats.rule.rule_id);
-      notify('success', 'Cache purged', `purge_epoch=${res.purge_epoch} (ruleset v${res.ruleset_version})`);
+      notify('success', t('drawer.toast.purged'), `purge_epoch=${res.purge_epoch} (ruleset v${res.ruleset_version})`);
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Purge failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('live.toastPurgeFailed'), err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleToggleHidden = async (nextHidden: boolean) => {
+    if (!ep) return;
+    setBusyAction('hide');
+    try {
+      await api.updateEndpoint(ep.id, { hidden: nextHidden });
+      notify(
+        'info',
+        nextHidden ? t('endpoints.toastHiddenTitle') : t('endpoints.toastUnhiddenTitle'),
+        t(nextHidden ? 'endpoints.toastHiddenDesc' : 'endpoints.toastUnhiddenDesc', {
+          method: ep.method,
+          route: ep.route_template,
+        }),
+      );
+      await loadDetail(endpointId, true);
+      onActionComplete?.();
+    } catch (err) {
+      notify('error', t('endpoints.toastUpdateFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -317,11 +343,11 @@ export function EndpointDetailDrawer({
     setBusyAction(`dismiss:${evId}`);
     try {
       await api.dismissBreakerEvent(evId);
-      notify('info', 'Circuit-breaker alert dismissed');
+      notify('info', t('overview.breaker.toastDismissed'));
       await loadDetail(endpointId, true);
       onActionComplete?.();
     } catch (err) {
-      notify('error', 'Failed to dismiss alert', err instanceof Error ? err.message : undefined);
+      notify('error', t('overview.breaker.toastDismissFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyAction(null);
     }
@@ -345,21 +371,31 @@ export function EndpointDetailDrawer({
                 {ep && <ServiceBadge serviceId={ep.service_id} />}
                 {ep && <AuthSafetyBadge safety={ep.auth_safety} note={ep.auth_safety_note} />}
                 {ruleWithStats && <PhaseBadge phase={ruleWithStats.rule.phase} />}
+                {ep?.hidden && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <EyeOff className="h-3 w-3" />
+                    {t('endpoints.hiddenBadge')}
+                  </span>
+                )}
               </div>
               <h2 className="mt-2 truncate font-mono text-base font-semibold text-slate-900 dark:text-slate-100">
-                {ep ? ep.route_template : 'Inspecting Endpoint…'}
+                {ep ? ep.route_template : t('drawer.inspecting')}
               </h2>
               {ep && (
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  First seen {formatRelativeTime(ep.first_seen)} · Last seen {formatRelativeTime(ep.last_seen)} ·{' '}
-                  {formatNumber(ep.total_requests)} total observations ({ep.requests_per_minute.toFixed(1)} req/min)
+                  {t('drawer.metaLine', {
+                    first: formatRelativeTime(ep.first_seen, t),
+                    last: formatRelativeTime(ep.last_seen, t),
+                    total: formatNumber(ep.total_requests),
+                    rpm: ep.requests_per_minute.toFixed(1),
+                  })}
                 </p>
               )}
               {ep && (ep.has_request_body || (ep.detected_vary_headers && ep.detected_vary_headers.length > 0)) && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
                   {ep.has_request_body && (
                     <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
-                      Body Keyed
+                      {t('drawer.bodyKeyed')}
                     </span>
                   )}
                   {ep.detected_vary_headers?.map((h) => (
@@ -374,21 +410,39 @@ export function EndpointDetailDrawer({
               )}
             </div>
             <div className="flex items-center gap-1.5">
+              {ep && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleHidden(!ep.hidden)}
+                  disabled={busyAction !== null}
+                  className="btn-secondary !px-2.5 !py-1.5 text-[11px]"
+                  title={ep.hidden ? t('endpoints.unhideTitle') : t('endpoints.hideTitle')}
+                >
+                  {busyAction === 'hide' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : ep.hidden ? (
+                    <Eye className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  ) : (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  )}
+                  {ep.hidden ? t('drawer.unhideEndpoint') : t('drawer.hideAndProxy')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void loadDetail(endpointId, true)}
                 disabled={refreshing}
                 className="btn-secondary !px-2.5 !py-1.5 text-[11px]"
-                title="Refresh endpoint diagnostics"
+                title={t('drawer.refreshTitle')}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-sky-600 dark:text-sky-400' : ''}`} />
-                Refresh
+                {t('common.refresh')}
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                aria-label="Close drawer"
+                aria-label={t('common.closeDrawer')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -398,17 +452,17 @@ export function EndpointDetailDrawer({
           {/* Drawer Sub-Tabs */}
           <div className="mt-4 flex items-center gap-1 border-t border-slate-200/70 pt-2 dark:border-slate-800/70">
             {[
-              { id: 'overview' as const, label: 'Overview & Charts', icon: SlidersHorizontal },
-              { id: 'keys' as const, label: 'Concrete Keys', icon: ListTree, count: concreteKeys.length },
-              { id: 'events' as const, label: 'Recent Requests', icon: Terminal, count: recentEvents.length },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
+              { id: 'overview' as const, label: t('drawer.tab.overview'), icon: SlidersHorizontal },
+              { id: 'keys' as const, label: t('drawer.tab.keys'), icon: ListTree, count: concreteKeys.length },
+              { id: 'events' as const, label: t('drawer.tab.events'), icon: Terminal, count: recentEvents.length },
+            ].map((tabItem) => {
+              const Icon = tabItem.icon;
+              const active = tab === tabItem.id;
               return (
                 <button
-                  key={t.id}
+                  key={tabItem.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  onClick={() => setTab(tabItem.id)}
                   className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition ${
                     active
                       ? 'border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300'
@@ -416,10 +470,10 @@ export function EndpointDetailDrawer({
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                  {t.count !== undefined && (
+                  <span>{tabItem.label}</span>
+                  {tabItem.count !== undefined && (
                     <span className="rounded-full bg-slate-200/80 px-1.5 py-0.2 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {t.count}
+                      {tabItem.count}
                     </span>
                   )}
                 </button>
@@ -433,7 +487,7 @@ export function EndpointDetailDrawer({
           {loading && !detail && (
             <div className="flex flex-col items-center justify-center gap-2 py-20 text-slate-500 dark:text-slate-400">
               <Loader2 className="h-6 w-6 animate-spin text-sky-500 dark:text-sky-400" />
-              <span className="text-xs">Loading endpoint telemetry, keys, and TTL simulations…</span>
+              <span className="text-xs">{t('drawer.loading')}</span>
             </div>
           )}
 
@@ -445,6 +499,30 @@ export function EndpointDetailDrawer({
 
           {ep && tab === 'overview' && (
             <>
+              {/* Hidden / Proxy-Only Banner */}
+              {ep.hidden && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-slate-100/80 p-3.5 dark:border-slate-700 dark:bg-slate-800/50">
+                  <div className="flex items-start gap-2.5">
+                    <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300" />
+                    <div className="space-y-0.5 text-xs">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {t('drawer.hiddenBannerTitle')}
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-400">{t('drawer.hiddenBannerDesc')}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleToggleHidden(false)}
+                    className="btn-secondary shrink-0 !py-1 text-[11px]"
+                  >
+                    <Eye className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    {t('drawer.unhideEndpoint')}
+                  </button>
+                </div>
+              )}
+
               {/* Block / Auth Safety Callout */}
               {(ep.block_reason || ep.auth_safety_note) && (
                 <div
@@ -463,7 +541,9 @@ export function EndpointDetailDrawer({
                     <div className="space-y-1 text-xs">
                       {ep.block_reason && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-rose-900 dark:text-rose-200">Blocked from Shared Cache:</span>
+                          <span className="font-semibold text-rose-900 dark:text-rose-200">
+                            {t('drawer.blockedFromShared')}
+                          </span>
                           <BlockReasonBadge reason={ep.block_reason} />
                         </div>
                       )}
@@ -477,23 +557,31 @@ export function EndpointDetailDrawer({
 
               {/* Primary Metrics Grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <MetricTile label="Total Requests" value={formatNumber(ep.total_requests)} sub={`${ep.requests_per_minute.toFixed(1)} req/min`} />
-                <MetricTile label="Distinct Keys" value={formatNumber(ep.distinct_keys)} sub={`${ep.distinct_auth_identities} auth IDs`} />
                 <MetricTile
-                  label="Stability p10 / p50"
+                  label={t('drawer.metric.totalRequests')}
+                  value={formatNumber(ep.total_requests)}
+                  sub={`${ep.requests_per_minute.toFixed(1)} ${t('overview.kpi.reqPerMin')}`}
+                />
+                <MetricTile
+                  label={t('drawer.metric.distinctKeys')}
+                  value={formatNumber(ep.distinct_keys)}
+                  sub={t('drawer.metric.authIds', { count: ep.distinct_auth_identities })}
+                />
+                <MetricTile
+                  label={t('drawer.metric.stability')}
                   value={`${formatDuration(ep.stability_p10_seconds)} / ${formatDuration(ep.stability_p50_seconds)}`}
                   sub={`p90: ${formatDuration(ep.stability_p90_seconds)}`}
                 />
                 <MetricTile
-                  label="Upstream p50 / p95"
+                  label={t('drawer.metric.upstreamLatency')}
                   value={`${formatLatency(ep.latency_p50_ms)} / ${formatLatency(ep.latency_p95_ms)}`}
-                  sub={`Avg ${formatBytes(ep.avg_response_bytes)}`}
+                  sub={t('drawer.metric.avgBytes', { bytes: formatBytes(ep.avg_response_bytes) })}
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <MetricTile
-                  label="Proxy Cost p50 / p95"
+                  label={t('drawer.metric.proxyCost')}
                   value={
                     ep.proxy_overhead_p50_ms || ep.proxy_overhead_p95_ms
                       ? `${formatLatency(ep.proxy_overhead_p50_ms)} / ${formatLatency(ep.proxy_overhead_p95_ms)}`
@@ -501,13 +589,19 @@ export function EndpointDetailDrawer({
                   }
                   sub={
                     ep.proxy_overhead_p50_ms && ep.latency_p50_ms > 0
-                      ? `${((ep.proxy_overhead_p50_ms / ep.latency_p50_ms) * 100).toFixed(2)}% of upstream`
-                      : 'Proxy layer overhead'
+                      ? t('drawer.metric.ofUpstream', {
+                          pct: ((ep.proxy_overhead_p50_ms / ep.latency_p50_ms) * 100).toFixed(2),
+                        })
+                      : t('drawer.metric.proxyOverhead')
                   }
                 />
-                <MetricTile label="Hash Changes" value={formatNumber(ep.hash_changes_observed)} sub="Mutations observed" />
-                <MetricTile label="Cacheable 2xx Ratio" value={formatRatePct(ep.cacheable_status_ratio)} />
-                <MetricTile label="Error Rate" value={formatRatePct(ep.error_rate)} />
+                <MetricTile
+                  label={t('drawer.metric.hashChanges')}
+                  value={formatNumber(ep.hash_changes_observed)}
+                  sub={t('drawer.metric.mutationsObserved')}
+                />
+                <MetricTile label={t('drawer.metric.cacheable2xx')} value={formatRatePct(ep.cacheable_status_ratio)} />
+                <MetricTile label={t('drawer.metric.errorRate')} value={formatRatePct(ep.error_rate)} />
               </div>
 
               {/* HTTP Status Code Breakdown + Auth Proof */}
@@ -515,10 +609,12 @@ export function EndpointDetailDrawer({
                 <div className="card p-4">
                   <div className="mb-2.5 flex items-center gap-2">
                     <Hash className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">HTTP Status Breakdown</h3>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+                      {t('drawer.statusBreakdown.title')}
+                    </h3>
                   </div>
                   {sortedStatuses.length === 0 ? (
-                    <p className="text-xs text-slate-500">No status codes recorded yet.</p>
+                    <p className="text-xs text-slate-500">{t('drawer.statusBreakdown.empty')}</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {sortedStatuses.map(([code, count]) => {
@@ -549,29 +645,30 @@ export function EndpointDetailDrawer({
                 <div className="card p-4">
                   <div className="mb-2.5 flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">Auth-Variance Verification</h3>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+                      {t('drawer.authProof.title')}
+                    </h3>
                   </div>
                   {!authDiag || (!authDiag.saw_auth && !authDiag.saw_explicit_no_cache) ? (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      No <span className="font-mono">Authorization</span>, <span className="font-mono">Cookie</span>, or{' '}
-                      <span className="font-mono">Set-Cookie</span> headers observed — treated as public traffic.
+                      {t('drawer.authProof.publicDesc')}
                     </p>
                   ) : (
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400">Distinct Auth IDs:</span>{' '}
+                        <span className="text-slate-500 dark:text-slate-400">{t('drawer.authProof.distinctIds')}</span>{' '}
                         <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                           {authDiag.distinct_auth_users}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400">Max IDs / Key:</span>{' '}
+                        <span className="text-slate-500 dark:text-slate-400">{t('drawer.authProof.maxIdsPerKey')}</span>{' '}
                         <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                           {authDiag.max_distinct_auth_on_key}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400">Cross-User Pairs:</span>{' '}
+                        <span className="text-slate-500 dark:text-slate-400">{t('drawer.authProof.crossUserPairs')}</span>{' '}
                         <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                           {authDiag.cross_user_pairs}
                         </span>{' '}
@@ -580,7 +677,7 @@ export function EndpointDetailDrawer({
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400">Hash Agreement:</span>{' '}
+                        <span className="text-slate-500 dark:text-slate-400">{t('drawer.authProof.hashAgreement')}</span>{' '}
                         <span
                           className={`font-mono font-semibold ${
                             authDiag.cross_user_pairs === 0
@@ -605,12 +702,12 @@ export function EndpointDetailDrawer({
                     <div className="flex items-center gap-2">
                       <SlidersHorizontal className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                       <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                        TTL Tradeoff Replay Simulation (Hit Rate vs Staleness)
+                        {t('drawer.ttlChart.title')}
                       </h3>
                     </div>
                     {suggestion && (
                       <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
-                        Suggested: {formatDuration(suggestion.suggested_ttl_seconds)}
+                        {t('drawer.ttlChart.suggested', { ttl: formatDuration(suggestion.suggested_ttl_seconds) })}
                       </span>
                     )}
                   </div>
@@ -622,11 +719,11 @@ export function EndpointDetailDrawer({
                         <YAxis tick={{ fill: tickColor, fontSize: 10 }} stroke={axisStroke} unit="%" domain={[0, 100]} />
                         <Tooltip contentStyle={tooltipStyle} />
                         <Legend wrapperStyle={{ fontSize: '11px' }} />
-                        <Bar dataKey="hitRatePct" name="Simulated Hit Rate (%)" fill="#10b981" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="hitRatePct" name={t('drawer.ttlChart.hitRateSeries')} fill="#10b981" radius={[4, 4, 0, 0]} />
                         <Line
                           type="monotone"
                           dataKey="stalenessPct"
-                          name="Simulated Staleness (%)"
+                          name={t('drawer.ttlChart.stalenessSeries')}
                           stroke="#f43f5e"
                           strokeWidth={2}
                           dot={{ r: 3 }}
@@ -642,21 +739,25 @@ export function EndpointDetailDrawer({
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">Stability Observations</h3>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+                      {t('drawer.stability.title')}
+                    </h3>
                   </div>
                   <div className="flex items-center gap-3 text-[10px] text-slate-500 dark:text-slate-400">
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400" /> Unchanged Run
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />{' '}
+                      {t('drawer.stability.unchanged')}
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400" /> Hash Changed
+                      <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400" />{' '}
+                      {t('drawer.stability.hashChanged')}
                     </span>
                   </div>
                 </div>
 
                 {chartData.length === 0 ? (
                   <p className="py-8 text-center text-xs text-slate-500">
-                    No stability window samples recorded yet. Continue sending traffic to observe response hash durations.
+                    {t('drawer.stability.empty')}
                   </p>
                 ) : (
                   <div className="h-48 w-full">
@@ -674,13 +775,15 @@ export function EndpointDetailDrawer({
                               <div className="rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-[11px] shadow-xl dark:border-slate-700 dark:bg-surface-900/95">
                                 <p className="font-mono font-semibold text-slate-900 dark:text-slate-200">{d.concreteKey}</p>
                                 <p className="mt-1 text-slate-600 dark:text-slate-300">
-                                  Stable window: <span className="font-mono text-sky-600 dark:text-sky-300">{formatDuration(d.stableSeconds)}</span>
+                                  {t('drawer.stability.stableWindow')}{' '}
+                                  <span className="font-mono text-sky-600 dark:text-sky-300">{formatDuration(d.stableSeconds)}</span>
                                 </p>
                                 <p className="text-slate-600 dark:text-slate-300">
-                                  Consecutive hits: <span className="font-mono text-slate-900 dark:text-slate-100">{d.hitCount}</span>
+                                  {t('drawer.stability.consecutiveHits')}{' '}
+                                  <span className="font-mono text-slate-900 dark:text-slate-100">{d.hitCount}</span>
                                 </p>
                                 <p className={d.hashChanged ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'}>
-                                  {d.hashChanged ? 'Ended by response hash change' : 'Right-censored unchanged checkpoint'}
+                                  {d.hashChanged ? t('drawer.stability.endedByChange') : t('drawer.stability.rightCensored')}
                                 </p>
                               </div>
                             );
@@ -704,7 +807,7 @@ export function EndpointDetailDrawer({
                     <div className="flex items-center gap-2">
                       <Activity className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                       <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                        Recent Upstream Latency (Last {latencyTrendData.length} Calls)
+                        {t('drawer.latency.title', { count: latencyTrendData.length })}
                       </h3>
                     </div>
                     <span className="font-mono text-[11px] text-slate-500">
@@ -727,7 +830,7 @@ export function EndpointDetailDrawer({
                         <Area
                           type="monotone"
                           dataKey="latencyMS"
-                          name="Upstream Latency (ms)"
+                          name={t('drawer.latency.series')}
                           stroke="#6366f1"
                           strokeWidth={2}
                           fill="url(#epLatGrad)"
@@ -744,7 +847,7 @@ export function EndpointDetailDrawer({
                   <div className="flex items-center gap-2">
                     <Route className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                     <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                      Concrete Sample Paths ({ep.sample_paths?.length ?? 0})
+                      {t('drawer.samplePaths.title', { count: ep.sample_paths?.length ?? 0 })}
                     </h3>
                   </div>
                   {concreteKeys.length > 0 && (
@@ -753,7 +856,7 @@ export function EndpointDetailDrawer({
                       onClick={() => setTab('keys')}
                       className="text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
                     >
-                      Inspect all {concreteKeys.length} keys →
+                      {t('drawer.samplePaths.inspectAll', { count: concreteKeys.length })}
                     </button>
                   )}
                 </div>
@@ -769,7 +872,7 @@ export function EndpointDetailDrawer({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">No concrete sample paths recorded yet.</p>
+                  <p className="text-xs text-slate-500">{t('drawer.samplePaths.empty')}</p>
                 )}
               </div>
 
@@ -779,7 +882,9 @@ export function EndpointDetailDrawer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">Generated Cache Suggestion</h3>
+                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
+                        {t('drawer.suggestion.title')}
+                      </h3>
                       <SuggestionStatusBadge status={suggestion.status} />
                     </div>
                     <ConfidenceBadge score={suggestion.confidence_score} />
@@ -787,25 +892,25 @@ export function EndpointDetailDrawer({
                   <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">{suggestion.rationale}</p>
                   <div className="mt-3 grid grid-cols-4 gap-2 text-center">
                     <div className="card-muted p-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Suggested TTL</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('drawer.suggestion.suggestedTtl')}</p>
                       <p className="font-mono text-xs font-semibold text-sky-600 dark:text-sky-300">
                         {formatDuration(suggestion.suggested_ttl_seconds)}
                       </p>
                     </div>
                     <div className="card-muted p-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Sim. Hit Rate</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('drawer.suggestion.simHitRate')}</p>
                       <p className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-300">
                         {formatRatePct(suggestion.simulated_hit_rate)}
                       </p>
                     </div>
                     <div className="card-muted p-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Load Saved</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('drawer.suggestion.loadSaved')}</p>
                       <p className="font-mono text-xs font-semibold text-cyan-600 dark:text-cyan-300">
                         {formatPctValue(suggestion.estimated_load_reduction_pct)}
                       </p>
                     </div>
                     <div className="card-muted p-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Latency Saved</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('drawer.suggestion.latencySaved')}</p>
                       <p className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {formatLatency(suggestion.estimated_latency_saved_ms)}
                       </p>
@@ -815,7 +920,7 @@ export function EndpointDetailDrawer({
                     <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-xs dark:border-violet-500/30 dark:bg-violet-950/20">
                       <div className="flex items-center gap-1.5 font-semibold text-violet-700 dark:text-violet-300">
                         <Bot className="h-3.5 w-3.5" />
-                        AI Advisor ({suggestion.advice.provider})
+                        {t('drawer.suggestion.aiAdvisor', { provider: suggestion.advice.provider })}
                       </div>
                       <p className="mt-1 text-slate-700 dark:text-slate-300">{suggestion.advice.rationale}</p>
                     </div>
@@ -833,7 +938,7 @@ export function EndpointDetailDrawer({
                         ) : (
                           <FlaskConical className="h-3.5 w-3.5" />
                         )}
-                        Test in Shadow
+                        {t('suggestions.testInShadow')}
                       </button>
                       <button
                         type="button"
@@ -846,7 +951,7 @@ export function EndpointDetailDrawer({
                         ) : (
                           <Bot className="h-3.5 w-3.5" />
                         )}
-                        Ask AI Advisor
+                        {t('suggestions.askAiAdvisor')}
                       </button>
                     </div>
                   )}
@@ -859,6 +964,7 @@ export function EndpointDetailDrawer({
                 const readiness = evaluateShadowReadiness(ruleWithStats.rule, ruleWithStats.stats, {
                   requestsPerMinute: ep?.requests_per_minute,
                   config: readinessConfig,
+                  t,
                 });
                 const isReadyToPromote = !isShadow || readiness.isReady;
                 const notReadyReason = readiness.notReadyReason;
@@ -869,13 +975,16 @@ export function EndpointDetailDrawer({
                     <div className="flex items-center gap-2">
                       <Layers className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                        Active Cache Rule (v{ruleWithStats.rule.version} · epoch {ruleWithStats.rule.purge_epoch})
+                        {t('drawer.rule.title', {
+                          version: ruleWithStats.rule.version,
+                          epoch: ruleWithStats.rule.purge_epoch,
+                        })}
                       </h3>
                       <PhaseBadge phase={ruleWithStats.rule.phase} />
                       {isShadow && (
                         isReadyToPromote ? (
                           <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
-                            Ready
+                            {t('common.ready')}
                           </span>
                         ) : (
                           <span
@@ -894,14 +1003,14 @@ export function EndpointDetailDrawer({
                           disabled={busyAction !== null}
                           onClick={handleDemoteToProxy}
                           className="btn-amber !py-1 text-[11px]"
-                          title="Stop shadow validation and proxy directly to upstream"
+                          title={t('shadow.demoteToProxyTitle')}
                         >
                           {busyAction === 'pause' ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
                             <PauseCircle className="h-3 w-3" />
                           )}
-                          Demote to Proxy
+                          {t('shadow.demoteToProxy')}
                         </button>
                       )}
                       {ruleWithStats.rule.phase === 'paused' && (
@@ -916,7 +1025,7 @@ export function EndpointDetailDrawer({
                           ) : (
                             <FlaskConical className="h-3 w-3" />
                           )}
-                          Move to Shadow
+                          {t('live.moveToShadow')}
                         </button>
                       )}
                       {ruleWithStats.rule.phase !== 'live' && (
@@ -931,8 +1040,8 @@ export function EndpointDetailDrawer({
                           }
                           title={
                             isReadyToPromote
-                              ? 'Promote rule to Live caching'
-                              : `${notReadyReason}. Click to promote anyway.`
+                              ? t('shadow.promoteReadyTitle')
+                              : t('shadow.promoteForceTitle', { reason: notReadyReason })
                           }
                         >
                           {busyAction === 'promote' ? (
@@ -940,7 +1049,7 @@ export function EndpointDetailDrawer({
                           ) : (
                             <Rocket className="h-3 w-3" />
                           )}
-                          {isReadyToPromote ? 'Promote to Live' : 'Force Promote'}
+                          {isReadyToPromote ? t('shadow.promoteToLive') : t('shadow.forcePromote')}
                         </button>
                       )}
                       {ruleWithStats.rule.phase === 'live' && (
@@ -956,7 +1065,7 @@ export function EndpointDetailDrawer({
                             ) : (
                               <FlaskConical className="h-3 w-3" />
                             )}
-                            Demote to Shadow
+                            {t('live.demoteToShadow')}
                           </button>
                           <button
                             type="button"
@@ -969,7 +1078,7 @@ export function EndpointDetailDrawer({
                             ) : (
                               <Eraser className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
                             )}
-                            Purge Cache
+                            {t('live.purgeCache')}
                           </button>
                         </>
                       )}
@@ -977,26 +1086,26 @@ export function EndpointDetailDrawer({
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <MetricTile
-                      label="TTL / SWR"
+                      label={t('drawer.rule.ttlSwr')}
                       value={formatDuration(ruleWithStats.rule.ttl_seconds)}
-                      sub={ruleWithStats.rule.enable_background_refresh ? `SWR ${formatDuration(ruleWithStats.rule.refresh_interval_seconds)}` : 'SWR Off'}
+                      sub={ruleWithStats.rule.enable_background_refresh ? `SWR ${formatDuration(ruleWithStats.rule.refresh_interval_seconds)}` : t('shadow.swrOff')}
                     />
                     <MetricTile
-                      label="Shadow Accuracy"
+                      label={t('drawer.rule.shadowAccuracy')}
                       value={formatRatePct(ruleWithStats.stats.shadow_accuracy)}
                       sub={
                         isShadow
-                          ? `${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗ · ${formatNumber(readiness.totalSamples)}/${formatNumber(readiness.minSamples)} (${readiness.remainingSamples > 0 ? `${formatNumber(readiness.remainingSamples)} needed` : 'target met'})`
+                          ? `${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗ · ${formatNumber(readiness.totalSamples)}/${formatNumber(readiness.minSamples)} (${readiness.remainingSamples > 0 ? t('drawer.rule.needed', { count: formatNumber(readiness.remainingSamples) }) : t('drawer.rule.targetMet')})`
                           : `${ruleWithStats.stats.shadow_match}✓ / ${ruleWithStats.stats.shadow_mismatch}✗`
                       }
                     />
                     <MetricTile
-                      label="Live Hit Rate"
+                      label={t('drawer.rule.liveHitRate')}
                       value={formatRatePct(ruleWithStats.stats.hit_rate)}
                       sub={`L1 ${ruleWithStats.stats.hit_l1} · L2 ${ruleWithStats.stats.hit_l2} · M ${ruleWithStats.stats.miss}`}
                     />
                     <MetricTile
-                      label="Canary Drift"
+                      label={t('drawer.rule.canaryDrift')}
                       value={formatRatePct(ruleWithStats.stats.canary_drift)}
                       sub={`${ruleWithStats.stats.canary_match}✓ / ${ruleWithStats.stats.canary_mismatch}✗ (max ${formatRatePct(ruleWithStats.rule.max_drift_rate)})`}
                     />
@@ -1005,42 +1114,48 @@ export function EndpointDetailDrawer({
                     <div className="mt-3 rounded-lg border border-emerald-200/80 bg-emerald-50/60 p-3 dark:border-emerald-500/25 dark:bg-emerald-950/20">
                       <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                         <TrendingDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        Realized Cache Benefits
+                        {t('drawer.rule.realizedBenefits')}
                       </div>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <div className="rounded-md border border-emerald-200/70 bg-white/85 px-2.5 py-2 dark:border-emerald-500/20 dark:bg-surface-900/80">
                           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Requests Saved
+                            {t('drawer.rule.requestsSaved')}
                           </p>
                           <p className="mt-0.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
                             {formatNumber(ruleWithStats.stats.requests_saved)}
                           </p>
-                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">upstream calls avoided</p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            {t('live.benefits.callsAvoided')}
+                          </p>
                         </div>
 
                         <div className="rounded-md border border-sky-200/70 bg-white/85 px-2.5 py-2 dark:border-sky-500/20 dark:bg-surface-900/80">
                           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Total Time Saved
+                            {t('drawer.rule.totalTimeSaved')}
                           </p>
                           <p className="mt-0.5 font-mono text-xs font-bold text-sky-700 dark:text-sky-300">
                             {formatTimeSaved(ruleWithStats.stats.total_time_saved_ms)}
                           </p>
-                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">cumulative wait saved</p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            {t('drawer.rule.cumulativeWait')}
+                          </p>
                         </div>
 
                         <div className="rounded-md border border-cyan-200/70 bg-white/85 px-2.5 py-2 dark:border-cyan-500/20 dark:bg-surface-900/80">
                           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Bandwidth Saved
+                            {t('drawer.rule.bandwidthSaved')}
                           </p>
                           <p className="mt-0.5 font-mono text-xs font-bold text-cyan-700 dark:text-cyan-300">
                             {formatBytes(ruleWithStats.stats.bytes_saved)}
                           </p>
-                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">offloaded payload</p>
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            {t('drawer.rule.offloadedPayload')}
+                          </p>
                         </div>
 
                         <div className="rounded-md border border-emerald-200/70 bg-white/85 px-2.5 py-2 dark:border-emerald-500/20 dark:bg-surface-900/80">
                           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Baseline → Hit Latency
+                            {t('drawer.rule.baselineHitLatency')}
                           </p>
                           <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
                             {ruleWithStats.stats.baseline_upstream_ms > 0 ? (
@@ -1060,8 +1175,15 @@ export function EndpointDetailDrawer({
                           <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                             {ruleWithStats.stats.baseline_upstream_ms > 0 &&
                             ruleWithStats.stats.baseline_upstream_ms > ruleWithStats.stats.avg_hit_latency_ms
-                              ? `-${(((ruleWithStats.stats.baseline_upstream_ms - ruleWithStats.stats.avg_hit_latency_ms) / ruleWithStats.stats.baseline_upstream_ms) * 100).toFixed(1)}% faster on hit`
-                              : 'baseline vs cache hit'}
+                              ? t('drawer.rule.fasterOnHit', {
+                                  pct: (
+                                    ((ruleWithStats.stats.baseline_upstream_ms -
+                                      ruleWithStats.stats.avg_hit_latency_ms) /
+                                      ruleWithStats.stats.baseline_upstream_ms) *
+                                    100
+                                  ).toFixed(1),
+                                })
+                              : t('drawer.rule.baselineVsHit')}
                           </p>
                         </div>
                       </div>
@@ -1077,7 +1199,7 @@ export function EndpointDetailDrawer({
                   <div className="flex items-center gap-2 border-b border-slate-200 bg-rose-50/70 px-4 py-2.5 dark:border-slate-800 dark:bg-rose-950/20">
                     <AlertOctagon className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                     <h3 className="text-xs font-semibold text-rose-900 dark:text-rose-200">
-                      Circuit-Breaker History ({breakerEvents.length})
+                      {t('drawer.breaker.title', { count: breakerEvents.length })}
                     </h3>
                   </div>
                   <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1088,22 +1210,23 @@ export function EndpointDetailDrawer({
                             {ev.from_phase} <ArrowRight className="h-2.5 w-2.5" /> {ev.to_phase}
                           </span>
                           <span className="font-medium text-amber-800 dark:text-amber-300">
-                            {describeStatusReason(ev.reason).title}
+                            {describeStatusReason(ev.reason, undefined, t).title}
                           </span>
                           <span className="text-slate-600 dark:text-slate-400">
-                            — cached responses diverged on{' '}
-                            <strong className="font-mono text-rose-700 dark:text-rose-300">{formatRatePct(ev.drift_rate)}</strong>{' '}
-                            of {ev.sample_count} canary checks
+                            {t('drawer.breaker.diverged', {
+                              drift: formatRatePct(ev.drift_rate),
+                              samples: ev.sample_count,
+                            })}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-slate-500">{formatRelativeTime(ev.timestamp)}</span>
+                          <span className="text-[11px] text-slate-500">{formatRelativeTime(ev.timestamp, t)}</span>
                           <button
                             type="button"
                             disabled={busyAction !== null}
                             onClick={() => void handleDismissBreaker(ev.id)}
                             className="btn-ghost !px-1.5 !py-0.5 text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-300"
-                            title="Dismiss alert"
+                            title={t('drawer.breaker.dismissTitle')}
                           >
                             {busyAction === `dismiss:${ev.id}` ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1125,27 +1248,27 @@ export function EndpointDetailDrawer({
             <div className="card overflow-hidden">
               <div className="border-b border-slate-200 bg-surface-850/70 px-4 py-3 dark:border-slate-800">
                 <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                  Tracked Concrete Keys (Top {concreteKeys.length} of {ep.distinct_keys})
+                  {t('drawer.keys.title', { shown: concreteKeys.length, total: ep.distinct_keys })}
                 </h3>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Each unique URL + sorted query parameter combination tracks its own response hash stability independently.
+                  {t('drawer.keys.subtitle')}
                 </p>
               </div>
               {concreteKeys.length === 0 ? (
                 <p className="px-4 py-10 text-center text-xs text-slate-500">
-                  No concrete key state in memory (persisted profiles hydrate live key state as new traffic arrives).
+                  {t('drawer.keys.empty')}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-surface-850/60 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                        <th className="px-4 py-2.5">Concrete Key</th>
-                        <th className="px-3 py-2.5 text-right">Run Hits</th>
-                        <th className="px-3 py-2.5 text-right">Stable For</th>
-                        <th className="px-3 py-2.5 text-right">Auth IDs</th>
-                        <th className="px-3 py-2.5">Current Hash</th>
-                        <th className="px-3 py-2.5 text-right">Last Seen</th>
+                        <th className="px-4 py-2.5">{t('drawer.keys.col.key')}</th>
+                        <th className="px-3 py-2.5 text-right">{t('drawer.keys.col.runHits')}</th>
+                        <th className="px-3 py-2.5 text-right">{t('drawer.keys.col.stableFor')}</th>
+                        <th className="px-3 py-2.5 text-right">{t('drawer.keys.col.authIds')}</th>
+                        <th className="px-3 py-2.5">{t('drawer.keys.col.currentHash')}</th>
+                        <th className="px-3 py-2.5 text-right">{t('drawer.keys.col.lastSeen')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
@@ -1169,7 +1292,7 @@ export function EndpointDetailDrawer({
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-right text-[11px] text-slate-500">
-                            {formatRelativeTime(k.last_seen)}
+                            {formatRelativeTime(k.last_seen, t)}
                           </td>
                         </tr>
                       ))}
@@ -1185,28 +1308,28 @@ export function EndpointDetailDrawer({
             <div className="card overflow-hidden">
               <div className="border-b border-slate-200 bg-surface-850/70 px-4 py-3 dark:border-slate-800">
                 <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-                  Recent Observed Upstream Requests (Latest {recentEvents.length})
+                  {t('drawer.events.title', { count: recentEvents.length })}
                 </h3>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Privacy-safe telemetry log — raw response bodies and auth tokens are never stored; only SHA-256 hashes and salted auth fingerprints.
+                  {t('drawer.events.subtitle')}
                 </p>
               </div>
               {recentEvents.length === 0 ? (
                 <p className="px-4 py-10 text-center text-xs text-slate-500">
-                  No recent events in memory yet. Send traffic to observe live request hashes and latencies.
+                  {t('drawer.events.empty')}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-surface-850/60 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                        <th className="px-3 py-2.5">Time</th>
-                        <th className="px-2 py-2.5">Status</th>
-                        <th className="px-3 py-2.5">Concrete Key</th>
-                        <th className="px-2 py-2.5 text-right">Latency</th>
-                        <th className="px-2 py-2.5 text-right">Size</th>
-                        <th className="px-3 py-2.5">Response Hash</th>
-                        <th className="px-3 py-2.5">Auth / Flags</th>
+                        <th className="px-3 py-2.5">{t('drawer.events.col.time')}</th>
+                        <th className="px-2 py-2.5">{t('drawer.events.col.status')}</th>
+                        <th className="px-3 py-2.5">{t('drawer.events.col.key')}</th>
+                        <th className="px-2 py-2.5 text-right">{t('drawer.events.col.latency')}</th>
+                        <th className="px-2 py-2.5 text-right">{t('drawer.events.col.size')}</th>
+                        <th className="px-3 py-2.5">{t('drawer.events.col.hash')}</th>
+                        <th className="px-3 py-2.5">{t('drawer.events.col.authFlags')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
@@ -1243,7 +1366,7 @@ export function EndpointDetailDrawer({
                                 </span>
                                 {ev.hash_changed && (
                                   <span className="rounded border border-amber-300 bg-amber-50 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
-                                    changed
+                                    {t('drawer.events.changed')}
                                   </span>
                                 )}
                               </div>
@@ -1255,7 +1378,7 @@ export function EndpointDetailDrawer({
                                     fp:{ev.auth_fingerprint.slice(0, 6)}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-400">public</span>
+                                  <span className="text-slate-400">{t('drawer.events.public')}</span>
                                 )}
                                 {ev.has_set_cookie && (
                                   <span className="rounded border border-rose-200 bg-rose-50 px-1 py-0.5 text-[9px] text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
@@ -1279,10 +1402,11 @@ export function EndpointDetailDrawer({
         <div className="flex items-center justify-between border-t border-slate-200 bg-surface-900 px-6 py-3 dark:border-slate-800 dark:bg-surface-900/70">
           <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
             <Activity className="h-3.5 w-3.5" />
-            Profile ID: <span className="font-mono text-slate-700 dark:text-slate-400">{endpointId}</span>
+            {t('drawer.footer.profileId')}{' '}
+            <span className="font-mono text-slate-700 dark:text-slate-400">{endpointId}</span>
           </span>
           <button type="button" onClick={onClose} className="btn-secondary">
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { useI18n } from './I18nContext';
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info';
 
@@ -31,6 +32,7 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 let nextToastId = 1;
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const dismiss = useCallback((id: number) => {
@@ -108,7 +110,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => dismiss(toast.id)}
                 className="rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                aria-label="Dismiss notification"
+                aria-label={t('common.dismissNotification')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>

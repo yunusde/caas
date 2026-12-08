@@ -226,6 +226,7 @@ type EndpointProfile struct {
 	DetectedVaryHeaders    []string  `json:"detected_vary_headers,omitempty"`
 	HasRequestBody         bool      `json:"has_request_body,omitempty"`
 	BlockReason            string    `json:"block_reason,omitempty"`
+	Hidden                 bool      `json:"hidden,omitempty"`
 }
 
 // Suggestion represents a recommended cache rule with simulated impact metrics.

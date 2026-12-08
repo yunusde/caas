@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AuthSafety, RulePhase, SuggestionStatus } from '../api/types';
+import { useI18n } from '../context/I18nContext';
 
 export function MethodBadge({ method }: { method: string }) {
   const m = (method || 'GET').toUpperCase();
@@ -51,39 +52,40 @@ export function AuthSafetyBadge({
   note?: string;
   compact?: boolean;
 }) {
+  const { t } = useI18n();
   const configs: Record<
     string,
     { label: string; className: string; icon: typeof Globe }
   > = {
     public: {
-      label: 'Public',
+      label: t('badge.auth.public'),
       className: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300',
       icon: Globe,
     },
     shared_behind_auth: {
-      label: 'Shared behind Auth',
+      label: t('badge.auth.shared_behind_auth'),
       className: 'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/35 dark:bg-cyan-500/15 dark:text-cyan-300',
       icon: ShieldCheck,
     },
     personalized_private: {
-      label: 'Personalized',
+      label: t('badge.auth.personalized_private'),
       className: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300',
       icon: ShieldAlert,
     },
     unverified_auth: {
-      label: 'Unverified',
+      label: t('badge.auth.unverified_auth'),
       className: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300',
       icon: HelpCircle,
     },
     explicit_no_cache: {
-      label: 'Explicit No-Cache',
+      label: t('badge.auth.explicit_no_cache'),
       className: 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/40 dark:bg-orange-500/15 dark:text-orange-300',
       icon: ShieldOff,
     },
   };
 
   const cfg = configs[safety] ?? {
-    label: safety || 'Unknown',
+    label: safety || t('common.unknown'),
     className: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
     icon: Lock,
   };
@@ -103,6 +105,7 @@ export function AuthSafetyBadge({
 }
 
 export function PhaseBadge({ phase }: { phase: RulePhase | string }) {
+  const { t } = useI18n();
   if (phase === 'live') {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -110,7 +113,7 @@ export function PhaseBadge({ phase }: { phase: RulePhase | string }) {
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75 dark:bg-emerald-400" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />
         </span>
-        LIVE
+        {t('badge.phase.live')}
       </span>
     );
   }
@@ -118,25 +121,26 @@ export function PhaseBadge({ phase }: { phase: RulePhase | string }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300">
         <Radio className="h-3 w-3" />
-        SHADOW
+        {t('badge.phase.shadow')}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
       <PauseCircle className="h-3 w-3" />
-      PROXY
+      {t('badge.phase.proxy')}
     </span>
   );
 }
 
 export function SuggestionStatusBadge({ status }: { status: SuggestionStatus | string }) {
+  const { t } = useI18n();
   switch (status) {
     case 'pending':
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
           <Sparkles className="h-3 w-3" />
-          Pending
+          {t('badge.suggestion.pending')}
         </span>
       );
     case 'shadow':
@@ -145,14 +149,14 @@ export function SuggestionStatusBadge({ status }: { status: SuggestionStatus | s
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
           <CheckCircle2 className="h-3 w-3" />
-          Live
+          {t('badge.suggestion.live')}
         </span>
       );
     case 'dismissed':
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-400">
           <Ban className="h-3 w-3" />
-          Dismissed
+          {t('badge.suggestion.dismissed')}
         </span>
       );
     default:

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertOctagon, Loader2, OctagonX, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { RuleWithStats } from '../api/types';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 
 interface EmergencyPauseModalProps {
@@ -17,6 +18,7 @@ export function EmergencyPauseModal({
   onClose,
   onPaused,
 }: EmergencyPauseModalProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [serviceId, setServiceId] = useState('');
   const [reason, setReason] = useState('emergency_pause_all');
@@ -68,15 +70,20 @@ export function EmergencyPauseModal({
       });
       notify(
         'info',
-        `Emergency Proxy-All Complete (v${res.ruleset_version})`,
-        `Switched ${res.paused_count} active rule${res.paused_count === 1 ? '' : 's'} (${res.live_paused} live, ${res.shadow_paused} shadow) to Proxy mode. All proxies now bypass cache.`,
+        t('emergencyModal.toastSuccessTitle', { version: res.ruleset_version }),
+        t(
+          res.paused_count === 1
+            ? 'emergencyModal.toastSuccessDescSingle'
+            : 'emergencyModal.toastSuccessDescPlural',
+          { count: res.paused_count, live: res.live_paused, shadow: res.shadow_paused },
+        ),
       );
       onPaused();
       onClose();
     } catch (err) {
       notify(
         'error',
-        'Emergency proxy-all failed',
+        t('emergencyModal.toastError'),
         err instanceof Error ? err.message : undefined,
       );
     } finally {
@@ -94,10 +101,10 @@ export function EmergencyPauseModal({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-rose-950 dark:text-rose-100">
-                Emergency Proxy All Rules
+                {t('emergencyModal.title')}
               </h2>
               <p className="text-[11px] text-rose-700/85 dark:text-rose-200/80">
-                Immediate cache kill-switch synced to all connected proxies
+                {t('emergencyModal.subtitle')}
               </p>
             </div>
           </div>
@@ -112,29 +119,34 @@ export function EmergencyPauseModal({
 
         <form onSubmit={handleConfirm} className="space-y-4 px-5 py-4">
           <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-950/25 dark:text-rose-200">
-            This will immediately transition{' '}
-            <strong className="font-mono">{totalToPause}</strong> active{' '}
-            {totalToPause === 1 ? 'rule' : 'rules'} (
-            <strong className="font-mono">{liveToPause} live</strong>,{' '}
-            <strong className="font-mono">{shadowToPause} shadow</strong>) to{' '}
-            <strong className="font-mono">proxy</strong>. Proxies will bypass
-            cache and forward all traffic directly to upstream services until
-            rules are individually re-enabled.
+            {t('emergencyModal.warningPrefix')}{' '}
+            <strong className="font-mono">{totalToPause}</strong>{' '}
+            {t(totalToPause === 1 ? 'emergencyModal.activeRuleSingle' : 'emergencyModal.activeRulePlural')} (
+            <strong className="font-mono">{t('emergencyModal.liveLabel', { count: liveToPause })}</strong>,{' '}
+            <strong className="font-mono">{t('emergencyModal.shadowLabel', { count: shadowToPause })}</strong>){' '}
+            {t('emergencyModal.warningSuffix')}
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-              Scope
+              {t('emergencyModal.scope')}
             </label>
             <select
               value={serviceId}
               onChange={(e) => setServiceId(e.target.value)}
               className="input-field w-full"
             >
-              <option value="">All services ({rules.filter((r) => r.rule.phase !== 'paused').length} active rules)</option>
+              <option value="">
+                {t('emergencyModal.allServicesOption', {
+                  count: rules.filter((r) => r.rule.phase !== 'paused').length,
+                })}
+              </option>
               {activeServices.map((svc) => (
                 <option key={svc} value={svc}>
-                  {svc} ({rules.filter((r) => r.rule.phase !== 'paused' && r.rule.service_id === svc).length} active)
+                  {t('emergencyModal.serviceOption', {
+                    service: svc,
+                    count: rules.filter((r) => r.rule.phase !== 'paused' && r.rule.service_id === svc).length,
+                  })}
                 </option>
               ))}
             </select>
@@ -142,20 +154,20 @@ export function EmergencyPauseModal({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-              Incident / Audit Reason
+              {t('emergencyModal.reasonLabel')}
             </label>
             <input
               type="text"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. upstream_bad_deploy, incident_42"
+              placeholder={t('emergencyModal.reasonPlaceholder')}
               className="input-field w-full font-mono"
             />
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
             <button type="button" onClick={onClose} className="btn-secondary">
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -167,7 +179,9 @@ export function EmergencyPauseModal({
               ) : (
                 <OctagonX className="h-3.5 w-3.5" />
               )}
-              Proxy {totalToPause} Active {totalToPause === 1 ? 'Rule' : 'Rules'}
+              {t(totalToPause === 1 ? 'emergencyModal.submitSingle' : 'emergencyModal.submitPlural', {
+                count: totalToPause,
+              })}
             </button>
           </div>
         </form>

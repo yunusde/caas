@@ -29,6 +29,7 @@ import type {
   ShadowSuggestionRequest,
   Suggestion,
   SuggestionStatus,
+  UpdateEndpointRequest,
   UpdateProxyRequest,
   UpdateRuleRequest,
 } from './types';
@@ -232,6 +233,13 @@ export const api = {
       recent_events: data.recent_events ?? [],
       breaker_events: data.breaker_events ?? [],
     };
+  },
+
+  updateEndpoint(id: string, body: UpdateEndpointRequest): Promise<EndpointProfile> {
+    return request<EndpointProfile>(`/api/v1/endpoints/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   },
 
   async getSuggestions(filters?: { status?: SuggestionStatus | ''; service_id?: string }): Promise<Suggestion[]> {

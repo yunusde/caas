@@ -27,6 +27,7 @@ import type { ProxyInfo, ServiceRoute } from '../api/types';
 import { ServiceBadge } from '../components/Badges';
 import { ServiceRouteModal } from '../components/ServiceRouteModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import { formatBytes, formatDuration, formatNumber, formatRelativeTime } from '../utils/format';
 
@@ -48,7 +49,29 @@ function formatUptime(startedAt?: string): string {
   return formatDuration(diffSec);
 }
 
+function parseUpstreamEndpoint(raw: string): { scheme: string; host: string; port: string; full: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { scheme: 'http', host: '—', port: '—', full: '' };
+  }
+  const normalized = trimmed.includes('://') ? trimmed : `http://${trimmed}`;
+  try {
+    const u = new URL(normalized);
+    const scheme = u.protocol.replace(/:$/, '') || 'http';
+    const port = u.port || (scheme === 'https' ? '443' : '80');
+    return {
+      scheme,
+      host: u.hostname || trimmed,
+      port,
+      full: trimmed,
+    };
+  } catch {
+    return { scheme: 'http', host: trimmed, port: '—', full: trimmed };
+  }
+}
+
 export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefresh }: ProxiesPageProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProxyFilter>('all');
@@ -87,12 +110,12 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       setConfirmDeleteServiceId(null);
       notify(
         'info',
-        'Upstream route removed',
-        `${serviceId} removed from Control Plane (proxies with a static YAML route will revert to it).`,
+        t('proxies.toast.routeRemoved'),
+        t('proxies.toast.routeRemovedDesc', { serviceId }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to remove upstream route', err instanceof Error ? err.message : undefined);
+      notify('error', t('proxies.toast.routeRemoveFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setDeletingServiceId(null);
     }
@@ -157,16 +180,14 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       await api.updateProxy(proxy.proxy_id, { caching_disabled: nextDisabled });
       notify(
         nextDisabled ? 'info' : 'success',
-        nextDisabled ? 'Proxy-only mode enabled (caching bypassed)' : 'Proxy caching resumed',
-        `${proxy.proxy_id} ${
-          nextDisabled
-            ? 'will forward all requests directly to upstream.'
-            : 'will resume serving active cache rules.'
-        }`,
+        nextDisabled ? t('proxies.toast.bypassEnabled') : t('proxies.toast.cachingResumed'),
+        nextDisabled
+          ? t('proxies.toast.bypassDesc', { id: proxy.proxy_id })
+          : t('proxies.toast.resumeDesc', { id: proxy.proxy_id }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to update proxy caching mode', err instanceof Error ? err.message : undefined);
+      notify('error', t('proxies.toast.modeUpdateFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setProxyBusy(proxy.proxy_id, null);
     }
@@ -178,12 +199,12 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       const res = await api.flushProxyCache(proxy.proxy_id);
       notify(
         'success',
-        'Cache flush dispatched',
-        `${proxy.proxy_id} flush epoch bumped to #${res.flush_epoch}.`,
+        t('proxies.toast.flushDispatched'),
+        t('proxies.toast.flushDesc', { id: proxy.proxy_id, epoch: res.flush_epoch }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to flush proxy cache', err instanceof Error ? err.message : undefined);
+      notify('error', t('proxies.toast.flushFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setProxyBusy(proxy.proxy_id, null);
     }
@@ -195,12 +216,12 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       const res = await api.resyncProxy(proxy.proxy_id);
       notify(
         'success',
-        'Force resync dispatched',
-        `${proxy.proxy_id} triggered to reload ruleset v${res.ruleset_version}.`,
+        t('proxies.toast.resyncDispatched'),
+        t('proxies.toast.resyncDesc', { id: proxy.proxy_id, version: res.ruleset_version }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to resync proxy', err instanceof Error ? err.message : undefined);
+      notify('error', t('proxies.toast.resyncFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setProxyBusy(proxy.proxy_id, null);
     }
@@ -213,37 +234,37 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       setConfirmRemoveId(null);
       notify(
         'info',
-        'Proxy removed',
+        t('proxies.toast.proxyRemoved'),
         proxy.status === 'online'
-          ? `${proxy.proxy_id} was disconnected from the registry. If still running, it will re-register on its next heartbeat.`
-          : `${proxy.proxy_id} was removed from the proxy registry.`,
+          ? t('proxies.toast.proxyRemovedOnline', { id: proxy.proxy_id })
+          : t('proxies.toast.proxyRemovedOffline', { id: proxy.proxy_id }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to remove proxy', err instanceof Error ? err.message : undefined);
+      notify('error', t('proxies.toast.proxyRemoveFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setProxyBusy(proxy.proxy_id, null);
     }
   };
 
   if (loading && proxies.length === 0) {
-    return <LoadingPanel label="Loading connected proxies..." />;
+    return <LoadingPanel label={t('proxies.loading')} />;
   }
 
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Connected Proxies"
-        subtitle="Inspect live caas-proxy instances, manage upstream routes, verify ruleset sync convergence, flush local caches, or toggle per-proxy bypass mode."
+        title={t('proxies.title')}
+        subtitle={t('proxies.subtitle')}
         actions={
           <div className="flex items-center gap-2">
             <button type="button" onClick={openCreateRoute} className="btn-primary !py-1.5 text-xs">
               <Plus className="h-3.5 w-3.5" />
-              Add Upstream
+              {t('proxies.addUpstream')}
             </button>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-surface-900 px-3 py-1 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
               <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-              Target Ruleset v{rulesetVersion}
+              {t('proxies.targetRuleset', { version: rulesetVersion })}
             </span>
           </div>
         }
@@ -253,7 +274,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="card p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Online Proxies</span>
+            <span>{t('proxies.kpi.onlineProxies')}</span>
             <Server className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -261,17 +282,17 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
               {summary.online}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              / {proxies.length} registered
+              {t('proxies.kpi.registered', { count: proxies.length })}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {summary.sseConnected} streaming live SSE updates
+            {t('proxies.kpi.streamingSse', { count: summary.sseConnected })}
           </p>
         </div>
 
         <div className="card p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Ruleset Convergence</span>
+            <span>{t('proxies.kpi.convergence')}</span>
             <CheckCircle2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -279,17 +300,17 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
               {summary.inSyncOnline}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              / {summary.online} online in sync
+              {t('proxies.kpi.onlineInSync', { count: summary.online })}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Control Plane at v{rulesetVersion}
+            {t('proxies.kpi.cpAtVersion', { version: rulesetVersion })}
           </p>
         </div>
 
         <div className="card p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Bypass Mode</span>
+            <span>{t('proxies.kpi.bypassMode')}</span>
             <ShieldAlert
               className={`h-4 w-4 ${
                 summary.bypassed > 0
@@ -303,19 +324,23 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
               {summary.bypassed}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              {summary.bypassed === 1 ? 'proxy' : 'proxies'} in proxy-only mode
+              {t(
+                summary.bypassed === 1
+                  ? 'proxies.kpi.proxyInOnlyModeSingle'
+                  : 'proxies.kpi.proxyInOnlyModePlural',
+              )}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
             {summary.bypassed > 0
-              ? 'Bypassed nodes pass traffic directly to upstream'
-              : 'All proxies actively evaluating cache rules'}
+              ? t('proxies.kpi.bypassedDesc')
+              : t('proxies.kpi.activeEvalDesc')}
           </p>
         </div>
 
         <div className="card p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Total L1 Cache Footprint</span>
+            <span>{t('proxies.kpi.l1Footprint')}</span>
             <HardDrive className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -324,7 +349,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {formatNumber(summary.totalL1Items)} cached responses across fleet
+            {t('proxies.kpi.cachedResponses', { count: formatNumber(summary.totalL1Items) })}
           </p>
         </div>
       </div>
@@ -337,7 +362,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by proxy ID, address, or service..."
+            placeholder={t('proxies.searchPlaceholder')}
             className="w-full rounded-lg border border-slate-200 bg-surface-950 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
@@ -345,11 +370,11 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: 'all', label: `All (${proxies.length})` },
-              { id: 'online', label: `Online (${summary.online})` },
-              { id: 'offline', label: `Offline (${proxies.length - summary.online})` },
-              { id: 'bypassed', label: `Bypassed (${summary.bypassed})` },
-              { id: 'out_of_sync', label: 'Out of Sync' },
+              { id: 'all', label: t('proxies.filter.all', { count: proxies.length }) },
+              { id: 'online', label: t('proxies.filter.online', { count: summary.online }) },
+              { id: 'offline', label: t('proxies.filter.offline', { count: proxies.length - summary.online }) },
+              { id: 'bypassed', label: t('proxies.filter.bypassed', { count: summary.bypassed }) },
+              { id: 'out_of_sync', label: t('proxies.filter.outOfSync') },
             ] as { id: ProxyFilter; label: string }[]
           ).map((tab) => (
             <button
@@ -372,11 +397,11 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       {filtered.length === 0 ? (
         <EmptyState
           icon={Server}
-          title={proxies.length === 0 ? 'No proxies connected yet' : 'No proxies match your filter'}
+          title={proxies.length === 0 ? t('proxies.emptyNoneTitle') : t('proxies.emptyFilterTitle')}
           description={
             proxies.length === 0
-              ? 'Start a caas-proxy instance pointed at this Control Plane URL. It will appear here automatically on its first heartbeat or SSE stream connection.'
-              : 'Try clearing the search query or switching the status filter.'
+              ? t('proxies.emptyNoneDesc')
+              : t('proxies.emptyFilterDesc')
           }
           action={
             proxies.length > 0 ? (
@@ -388,7 +413,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                 }}
                 className="btn-secondary"
               >
-                Reset filters
+                {t('common.resetFilters')}
               </button>
             ) : undefined
           }
@@ -447,19 +472,19 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                               isOnline ? 'bg-emerald-500' : 'bg-slate-400'
                             }`}
                           />
-                          {isOnline ? 'Online' : 'Offline'}
+                          {isOnline ? t('proxies.status.online') : t('proxies.status.offline')}
                         </span>
 
                         {/* Caching Active vs Bypass Badge */}
                         {proxy.caching_disabled ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
                             <PauseCircle className="h-3 w-3" />
-                            Bypass Mode
+                            {t('proxies.status.bypassMode')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
                             <Radio className="h-3 w-3" />
-                            Caching Active
+                            {t('proxies.status.cachingActive')}
                           </span>
                         )}
 
@@ -474,12 +499,12 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                           {proxy.sse_connected ? (
                             <>
                               <Wifi className="h-3 w-3" />
-                              SSE Push
+                              {t('proxies.status.ssePush')}
                             </>
                           ) : (
                             <>
                               <WifiOff className="h-3 w-3" />
-                              {proxy.sync_mode ? `Sync: ${proxy.sync_mode}` : 'Polling'}
+                              {proxy.sync_mode ? `Sync: ${proxy.sync_mode}` : t('proxies.status.polling')}
                             </>
                           )}
                         </span>
@@ -493,28 +518,36 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                           }`}
                         >
                           {proxy.in_sync
-                            ? `v${proxy.current_ruleset_version} · In Sync`
-                            : `v${proxy.current_ruleset_version} / v${proxy.latest_ruleset_version} · Behind`}
+                            ? t('proxies.status.inSync', { version: proxy.current_ruleset_version })
+                            : t('proxies.status.behind', {
+                                current: proxy.current_ruleset_version,
+                                latest: proxy.latest_ruleset_version,
+                              })}
                         </span>
 
                         {flushPending && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300">
                             <Eraser className="h-3 w-3" />
-                            Flush Pending (#{proxy.flush_epoch})
+                            {t('proxies.status.flushPending', { epoch: proxy.flush_epoch })}
                           </span>
                         )}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          Last seen {formatRelativeTime(proxy.last_seen)}
+                          {t('proxies.meta.lastSeen', { time: formatRelativeTime(proxy.last_seen, t) })}
                         </span>
                         {proxy.started_at && (
-                          <span>Uptime {formatUptime(proxy.started_at)}</span>
+                          <span>{t('proxies.meta.uptime', { duration: formatUptime(proxy.started_at) })}</span>
                         )}
-                        <span>{formatNumber(proxy.sync_count)} syncs</span>
+                        <span>{t('proxies.meta.syncs', { count: formatNumber(proxy.sync_count) })}</span>
                         {proxy.flush_epoch > 0 && (
-                          <span>Flushes: {proxy.last_flush_epoch}/{proxy.flush_epoch}</span>
+                          <span>
+                            {t('proxies.meta.flushes', {
+                              last: proxy.last_flush_epoch,
+                              epoch: proxy.flush_epoch,
+                            })}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -533,8 +566,8 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       }
                       title={
                         proxy.caching_disabled
-                          ? 'Resume cache evaluation on this proxy'
-                          : 'Switch this proxy to pass-through mode (forward all requests directly to upstream)'
+                          ? t('proxies.action.resumeTitle')
+                          : t('proxies.action.bypassTitle')
                       }
                     >
                       {busy === 'bypass' ? (
@@ -544,7 +577,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       ) : (
                         <PauseCircle className="h-3.5 w-3.5" />
                       )}
-                      {proxy.caching_disabled ? 'Resume Caching' : 'Bypass Caching'}
+                      {proxy.caching_disabled ? t('proxies.action.resumeCaching') : t('proxies.action.bypassCaching')}
                     </button>
 
                     <button
@@ -552,14 +585,14 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       disabled={Boolean(busy)}
                       onClick={() => void handleFlushCache(proxy)}
                       className="btn-secondary !py-1.5 text-[11px]"
-                      title="Flush all L1/L2 cached entries on this proxy"
+                      title={t('proxies.action.flushTitle')}
                     >
                       {busy === 'flush' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Eraser className="h-3.5 w-3.5" />
                       )}
-                      Flush Cache
+                      {t('proxies.action.flushCache')}
                     </button>
 
                     <button
@@ -567,10 +600,10 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       disabled={Boolean(busy)}
                       onClick={() => void handleResync(proxy)}
                       className="btn-secondary !py-1.5 text-[11px]"
-                      title="Force this proxy to immediately reload the latest ruleset and service routes"
+                      title={t('proxies.action.resyncTitle')}
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${busy === 'resync' ? 'animate-spin' : ''}`} />
-                      Resync
+                      {t('proxies.action.resync')}
                     </button>
 
                     {confirmingRemove ? (
@@ -581,7 +614,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                           onClick={() => void handleRemove(proxy)}
                           className="text-[11px] font-semibold text-rose-700 hover:underline dark:text-rose-300"
                         >
-                          {busy === 'remove' ? 'Removing...' : 'Confirm'}
+                          {busy === 'remove' ? t('common.removing') : t('common.confirm')}
                         </button>
                         <span className="text-slate-400">·</span>
                         <button
@@ -590,7 +623,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                           onClick={() => setConfirmRemoveId(null)}
                           className="text-[11px] text-slate-600 hover:underline dark:text-slate-400"
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                       </div>
                     ) : (
@@ -601,12 +634,12 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                         className="btn !py-1.5 text-[11px] border border-slate-200 bg-surface-900 text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-surface-900 dark:text-slate-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                         title={
                           isOnline
-                            ? 'Disconnect SSE stream and remove proxy from registry'
-                            : 'Remove offline proxy from registry'
+                            ? t('proxies.action.removeOnlineTitle')
+                            : t('proxies.action.removeOfflineTitle')
                         }
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Remove
+                        {t('common.remove')}
                       </button>
                     )}
                   </div>
@@ -617,17 +650,17 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                   {/* Network Endpoints */}
                   <div className="card-muted p-3">
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Endpoints
+                      {t('proxies.card.endpoints')}
                     </div>
                     <div className="mt-2 space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400">Listen</span>
+                        <span className="text-slate-500 dark:text-slate-400">{t('proxies.card.listen')}</span>
                         <span className="font-mono text-slate-800 dark:text-slate-200">
                           {proxy.listen_addr || '—'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400">Admin</span>
+                        <span className="text-slate-500 dark:text-slate-400">{t('proxies.card.admin')}</span>
                         <span className="font-mono text-slate-800 dark:text-slate-200">
                           {proxy.admin_addr || '—'}
                         </span>
@@ -639,7 +672,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                   <div className="card-muted p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        Cache Storage
+                        {t('proxies.card.cacheStorage')}
                       </span>
                       {proxy.cache_l2_enabled && (
                         <span className="inline-flex items-center gap-1 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
@@ -659,7 +692,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                         )}
                       </span>
                       <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatNumber(proxy.cache_l1_items)} items
+                        {t('proxies.card.items', { count: formatNumber(proxy.cache_l1_items) })}
                       </span>
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
@@ -671,97 +704,153 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                   </div>
 
                   {/* Active Upstreams / Routed Services */}
-                  <div className="card-muted p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        Active Upstreams (
-                        {proxy.routes && proxy.routes.length > 0
-                          ? proxy.routes.length
-                          : (proxy.service_ids?.length ?? 0)}
-                        )
-                      </span>
-                      <button
-                        type="button"
-                        onClick={openCreateRoute}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
-                      >
-                        <Plus className="h-3 w-3" />
-                        Add
-                      </button>
-                    </div>
+                  {(() => {
+                    const activeRoutes = proxy.routes ?? [];
+                    const hasDefault = Boolean(proxy.default_upstream);
+                    const totalUpstreams =
+                      activeRoutes.length + (hasDefault ? 1 : 0) || (proxy.service_ids?.length ?? 0);
 
-                    {proxy.routes && proxy.routes.length > 0 ? (
-                      <div className="mt-2 space-y-1.5">
-                        {proxy.routes.map((rt) => {
-                          const isCPManaged = cpServiceMap.has(rt.service_id);
-                          return (
-                            <div
-                              key={`${rt.service_id}-${rt.host ?? ''}-${rt.path_prefix ?? ''}`}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-surface-900/70 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-surface-900/60"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <ServiceBadge serviceId={rt.service_id} />
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    return (
+                      <div className="card-muted p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            {t('proxies.card.activeUpstreams', { count: totalUpstreams })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={openCreateRoute}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {t('proxies.card.add')}
+                          </button>
+                        </div>
+
+                        {activeRoutes.length > 0 || hasDefault ? (
+                          <div className="mt-2 space-y-1.5">
+                            {activeRoutes.map((rt) => {
+                              const isCPManaged = cpServiceMap.has(rt.service_id);
+                              const ep = parseUpstreamEndpoint(rt.upstream);
+                              return (
+                                <div
+                                  key={`${rt.service_id}-${rt.host ?? ''}-${rt.path_prefix ?? ''}`}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-surface-900/70 px-2.5 py-2 text-xs dark:border-slate-800 dark:bg-surface-900/60"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <ServiceBadge serviceId={rt.service_id} />
+                                      <span
+                                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                          isCPManaged
+                                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                                            : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        {isCPManaged ? 'CP' : t('proxies.card.static')}
+                                      </span>
+                                      {rt.path_prefix ? (
+                                        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                          path: {rt.path_prefix}
+                                          {rt.strip_prefix ? ' (strip)' : ''}
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-emerald-100/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                          {t('proxies.card.allPaths')}
+                                        </span>
+                                      )}
+                                      {rt.host && (
+                                        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                          match-host: {rt.host}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">host:</span> {ep.host}
+                                      </span>
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">port:</span> {ep.port}
+                                      </span>
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">scheme:</span> {ep.scheme}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditRoute(rt, !isCPManaged)}
+                                    className="shrink-0 rounded-md border border-slate-200 bg-surface-900 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
+                                    title={
                                       isCPManaged
-                                        ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
-                                        : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                                    }`}
+                                        ? t('proxies.card.editCpRoute')
+                                        : t('proxies.card.overrideStatic')
+                                    }
                                   >
-                                    {isCPManaged ? 'CP' : 'Static'}
-                                  </span>
-                                  {rt.path_prefix && (
-                                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                                      {rt.path_prefix}
-                                      {rt.strip_prefix ? ' (strip)' : ''}
-                                    </span>
-                                  )}
-                                  {rt.host && (
-                                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                                      host:{rt.host}
-                                    </span>
-                                  )}
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
                                 </div>
-                                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                                  {rt.upstream}
+                              );
+                            })}
+                            {hasDefault && (() => {
+                              const defServiceId = proxy.default_service_id || 'default';
+                              const defUpstream = proxy.default_upstream ?? '';
+                              const ep = parseUpstreamEndpoint(defUpstream);
+                              const isCPManaged = cpServiceMap.has(defServiceId);
+                              return (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-surface-900/70 px-2.5 py-2 text-xs dark:border-slate-800 dark:bg-surface-900/60">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <ServiceBadge serviceId={defServiceId} />
+                                      <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                        {t('proxies.card.default')}
+                                      </span>
+                                      <span className="rounded bg-emerald-100/70 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                        {t('proxies.card.allPaths')}
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">host:</span> {ep.host}
+                                      </span>
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">port:</span> {ep.port}
+                                      </span>
+                                      <span>
+                                        <span className="text-slate-400 dark:text-slate-500">scheme:</span> {ep.scheme}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openEditRoute(
+                                        { service_id: defServiceId, upstream: defUpstream },
+                                        !isCPManaged,
+                                      )
+                                    }
+                                    className="shrink-0 rounded-md border border-slate-200 bg-surface-900 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
+                                    title={t('proxies.card.overrideDefault')}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
                                 </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => openEditRoute(rt, !isCPManaged)}
-                                className="shrink-0 rounded-md border border-slate-200 bg-surface-900 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
-                                title={
-                                  isCPManaged
-                                    ? 'Edit Control Plane upstream route'
-                                    : 'Override this static YAML upstream from Control Plane'
-                                }
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                        {proxy.default_upstream && (
-                          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                            <span className="truncate font-mono">
-                              default ({proxy.default_service_id || 'fallback'}) → {proxy.default_upstream}
-                            </span>
+                              );
+                            })()}
+                          </div>
+                        ) : (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {proxy.service_ids && proxy.service_ids.length > 0 ? (
+                              proxy.service_ids.map((svc) => <ServiceBadge key={svc} serviceId={svc} />)
+                            ) : (
+                              <span className="text-xs text-slate-500 dark:text-slate-400">
+                                {t('proxies.card.noServices')}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
-                    ) : (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {proxy.service_ids && proxy.service_ids.length > 0 ? (
-                          proxy.service_ids.map((svc) => <ServiceBadge key={svc} serviceId={svc} />)
-                        ) : (
-                          <span className="text-xs text-slate-500 dark:text-slate-400">
-                            No services reported
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -778,16 +867,16 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
             </div>
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Control Plane Upstream Routes
+                {t('proxies.routes.title')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Dynamic upstreams synced to all connected proxies (override static YAML routes with matching Service ID).
+                {t('proxies.routes.subtitle')}
               </p>
             </div>
           </div>
           <button type="button" onClick={openCreateRoute} className="btn-secondary !py-1.5 text-xs">
             <Plus className="h-3.5 w-3.5" />
-            Add Upstream Route
+            {t('proxies.routes.addRoute')}
           </button>
         </div>
 
@@ -795,10 +884,10 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
           <div className="px-5 py-8 text-center">
             <Globe className="mx-auto h-7 w-7 text-slate-400 dark:text-slate-600" />
             <p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-              No Control Plane upstream overrides configured yet
+              {t('proxies.routes.emptyTitle')}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Proxies are currently using their local YAML routes. Click <strong>Add Upstream Route</strong> or the edit icon on any proxy route above to manage upstreams live.
+              {t('proxies.routes.emptyDesc')}
             </p>
           </div>
         ) : (
@@ -806,10 +895,10 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-surface-850/60 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-surface-950/60 dark:text-slate-400">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Service ID</th>
-                  <th className="px-4 py-3 font-semibold">Upstream URL</th>
-                  <th className="px-4 py-3 font-semibold">Match Rule</th>
-                  <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                  <th className="px-5 py-3 font-semibold">{t('proxies.routes.col.serviceId')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('proxies.routes.col.upstreamUrl')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('proxies.routes.col.matchRule')}</th>
+                  <th className="px-5 py-3 text-right font-semibold">{t('proxies.routes.col.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
@@ -840,11 +929,11 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                           )}
                           {svc.strip_prefix && (
                             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                              strip prefix
+                              {t('proxies.routes.stripPrefix')}
                             </span>
                           )}
                           {!svc.host && !svc.path_prefix && (
-                            <span className="text-slate-400 dark:text-slate-500">catch-all</span>
+                            <span className="text-slate-400 dark:text-slate-500">{t('proxies.routes.catchAll')}</span>
                           )}
                         </div>
                       </td>
@@ -857,7 +946,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                             className="btn-secondary !px-2.5 !py-1 text-[11px]"
                           >
                             <Pencil className="h-3 w-3" />
-                            Edit
+                            {t('common.edit')}
                           </button>
                           {confirmDeleteServiceId === svc.service_id ? (
                             <>
@@ -867,7 +956,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                                 onClick={() => void handleDeleteService(svc.service_id)}
                                 className="btn !px-2.5 !py-1 text-[11px] border border-rose-300 bg-rose-600 font-semibold text-white hover:bg-rose-700"
                               >
-                                {isDeleting ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Confirm'}
+                                {isDeleting ? <Loader2 className="h-3 w-3 animate-spin" /> : t('common.confirm')}
                               </button>
                               <button
                                 type="button"
@@ -875,7 +964,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                                 onClick={() => setConfirmDeleteServiceId(null)}
                                 className="btn-secondary !px-2 !py-1 text-[11px]"
                               >
-                                Cancel
+                                {t('common.cancel')}
                               </button>
                             </>
                           ) : (
@@ -886,7 +975,7 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                               className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              Remove
+                              {t('common.remove')}
                             </button>
                           )}
                         </div>

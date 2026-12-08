@@ -1,11 +1,13 @@
 import React from 'react';
 import { AlertTriangle, Inbox, Loader2, RefreshCw, X } from 'lucide-react';
+import { useI18n } from '../context/I18nContext';
 
-export function LoadingPanel({ label = 'Loading Control Plane telemetry…' }: { label?: string }) {
+export function LoadingPanel({ label }: { label?: string }) {
+  const { t } = useI18n();
   return (
     <div className="card flex flex-col items-center justify-center gap-3 py-16 text-slate-500 dark:text-slate-400">
       <Loader2 className="h-6 w-6 animate-spin text-sky-500 dark:text-sky-400" />
-      <p className="text-xs font-medium">{label}</p>
+      <p className="text-xs font-medium">{label ?? t('common.loading')}</p>
     </div>
   );
 }
@@ -42,6 +44,7 @@ export function ErrorBanner({
   onRetry?: () => void;
   onDismiss?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-200">
       <div className="flex items-center gap-2.5">
@@ -52,7 +55,7 @@ export function ErrorBanner({
         {onRetry && (
           <button type="button" onClick={onRetry} className="btn-secondary !py-1 text-[11px]">
             <RefreshCw className="h-3 w-3" />
-            Retry
+            {t('common.retry')}
           </button>
         )}
         {onDismiss && (
@@ -60,8 +63,8 @@ export function ErrorBanner({
             type="button"
             onClick={onDismiss}
             className="rounded-md p-1 text-rose-600/80 hover:bg-rose-200/60 hover:text-rose-900 dark:text-rose-300/80 dark:hover:bg-rose-500/20 dark:hover:text-rose-100"
-            title="Dismiss"
-            aria-label="Dismiss"
+            title={t('common.dismiss')}
+            aria-label={t('common.dismiss')}
           >
             <X className="h-3.5 w-3.5" />
           </button>

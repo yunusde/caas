@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { CacheRule, RuleRuntimeStats } from '../api/types';
+import { DEFAULT_LANGUAGE, translate, type TranslationKey, type TranslationParams } from '../i18n';
 import { formatDuration } from './format';
+
+type Translator = (key: TranslationKey, params?: TranslationParams) => string;
+const defaultT: Translator = (key, params) => translate(DEFAULT_LANGUAGE, key, params);
 
 export interface ShadowReadinessConfig {
   minSamples: number;
@@ -188,9 +192,11 @@ export function evaluateShadowReadiness(
     requestsPerMinute?: number;
     nowMs?: number;
     config?: ShadowReadinessConfig;
+    t?: Translator;
   },
 ): ShadowReadiness {
   const cfg = options?.config ?? loadShadowReadinessConfig();
+  const t = options?.t ?? defaultT;
   const nowMs = options?.nowMs ?? Date.now();
   const totalSamples = stats.shadow_match + stats.shadow_mismatch;
   const accuracyPct = totalSamples > 0 ? stats.shadow_accuracy * 100 : 0;
@@ -226,12 +232,15 @@ export function evaluateShadowReadiness(
   const hasHighAccuracy = totalSamples > 0 && stats.shadow_accuracy >= minAccuracyRatio;
   const isReady = hasEnoughSamples && hasSoakedEnough && hasHighAccuracy;
 
-  let badgeText = 'Ready';
+  let badgeText = t('readiness.ready');
   if (!isReady) {
     if (!hasEnoughSamples) {
-      badgeText = `${totalSamples}/${minSamples} samples`;
+      badgeText = t('readiness.samplesBadge', { current: totalSamples, min: minSamples });
     } else if (!hasSoakedEnough) {
-      badgeText = `${formatDuration(elapsedSoakSeconds)}/${formatDuration(requiredSoakSeconds)} soak`;
+      badgeText = t('readiness.soakBadge', {
+        elapsed: formatDuration(elapsedSoakSeconds),
+        required: formatDuration(requiredSoakSeconds),
+      });
     } else {
       badgeText = `${accuracyPct.toFixed(1)}% < ${cfg.minAccuracyPct}%`;
     }
@@ -240,17 +249,29 @@ export function evaluateShadowReadiness(
   const reasons: string[] = [];
   if (!hasEnoughSamples) {
     const tpsNote =
-      minSamples > cfg.minSamples ? ` at ${effectiveTps.toFixed(1)} TPS` : '';
-    reasons.push(`needs ≥${minSamples} shadow samples${tpsNote} (${totalSamples}/${minSamples})`);
+      minSamples > cfg.minSamples ? t('readiness.tpsNote', { tps: effectiveTps.toFixed(1) }) : '';
+    reasons.push(
+      t('readiness.reasonSamples', {
+        min: minSamples,
+        tpsNote,
+        current: totalSamples,
+      }),
+    );
   }
   if (!hasSoakedEnough) {
     reasons.push(
-      `needs ≥${formatDuration(requiredSoakSeconds)} soak time (${formatDuration(elapsedSoakSeconds)} elapsed)`,
+      t('readiness.reasonSoak', {
+        required: formatDuration(requiredSoakSeconds),
+        elapsed: formatDuration(elapsedSoakSeconds),
+      }),
     );
   }
   if (totalSamples > 0 && !hasHighAccuracy) {
     reasons.push(
-      `accuracy is ${accuracyPct.toFixed(1)}% (recommended ≥${cfg.minAccuracyPct}%)`,
+      t('readiness.reasonAccuracy', {
+        accuracy: accuracyPct.toFixed(1),
+        min: cfg.minAccuracyPct,
+      }),
     );
   }
 
@@ -270,6 +291,6 @@ export function evaluateShadowReadiness(
     hasHighAccuracy,
     isReady,
     badgeText,
-    notReadyReason: reasons.length > 0 ? `Not ready: ${reasons.join('; ')}` : '',
+    notReadyReason: reasons.length > 0 ? t('readiness.notReadyPrefix', { reasons: reasons.join('; ') }) : '',
   };
 }

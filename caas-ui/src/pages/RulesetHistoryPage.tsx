@@ -16,6 +16,8 @@ import type { EndpointLookup } from '../App';
 import type { RulesetHistoryEntry } from '../api/types';
 import { MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
+import type { TranslationKey } from '../i18n';
 import { formatClockTime, formatRelativeTime } from '../utils/format';
 
 interface RulesetHistoryPageProps {
@@ -27,73 +29,73 @@ interface RulesetHistoryPageProps {
 
 const ACTION_META: Record<
   string,
-  { label: string; icon: typeof History; badgeClass: string; dotClass: string }
+  { labelKey: TranslationKey; icon: typeof History; badgeClass: string; dotClass: string }
 > = {
   rule_created: {
-    label: 'Rule Created',
+    labelKey: 'history.action.rule_created',
     icon: PlusCircle,
     badgeClass:
       'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300',
     dotClass: 'bg-sky-500',
   },
   rule_updated: {
-    label: 'Rule Updated',
+    labelKey: 'history.action.rule_updated',
     icon: Pencil,
     badgeClass:
       'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300',
     dotClass: 'bg-indigo-500',
   },
   rule_promoted: {
-    label: 'Promoted to Live',
+    labelKey: 'history.action.rule_promoted',
     icon: Rocket,
     badgeClass:
       'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300',
     dotClass: 'bg-emerald-500',
   },
   rule_rolled_back: {
-    label: 'Rolled Back',
+    labelKey: 'history.action.rule_rolled_back',
     icon: RotateCcw,
     badgeClass:
       'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300',
     dotClass: 'bg-amber-500',
   },
   rule_purged: {
-    label: 'Cache Purged',
+    labelKey: 'history.action.rule_purged',
     icon: Eraser,
     badgeClass:
       'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/35 dark:bg-cyan-500/15 dark:text-cyan-300',
     dotClass: 'bg-cyan-500',
   },
   rule_deleted: {
-    label: 'Rule Deleted',
+    labelKey: 'history.action.rule_deleted',
     icon: Trash2,
     badgeClass:
       'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
     dotClass: 'bg-slate-400',
   },
   circuit_breaker_demoted: {
-    label: 'Circuit Breaker',
+    labelKey: 'history.action.circuit_breaker_demoted',
     icon: ShieldAlert,
     badgeClass:
       'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300',
     dotClass: 'bg-rose-500',
   },
   emergency_pause_all: {
-    label: 'Emergency Proxy All',
+    labelKey: 'history.action.emergency_pause_all',
     icon: ShieldAlert,
     badgeClass:
       'border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-500/50 dark:bg-rose-500/20 dark:text-rose-200',
     dotClass: 'bg-rose-600',
   },
   service_updated: {
-    label: 'Service Updated',
+    labelKey: 'history.action.service_updated',
     icon: Server,
     badgeClass:
       'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/35 dark:bg-violet-500/15 dark:text-violet-300',
     dotClass: 'bg-violet-500',
   },
   service_deleted: {
-    label: 'Service Removed',
+    labelKey: 'history.action.service_deleted',
     icon: Trash2,
     badgeClass:
       'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
@@ -101,22 +103,22 @@ const ACTION_META: Record<
   },
 };
 
-const FIELD_LABELS: Record<string, string> = {
-  phase: 'Phase',
-  ttl_seconds: 'TTL',
-  enable_background_refresh: 'SWR',
-  refresh_interval_seconds: 'Refresh Interval',
-  stale_if_error_seconds: 'Stale-if-Error',
-  canary_sample_rate: 'Canary Rate',
-  max_drift_rate: 'Max Drift',
-  cache_key_headers: 'Vary Headers',
-  include_request_body: 'Key Request Body',
-  cache_key_body_fields: 'Body Fields',
-  purge_epoch: 'Purge Epoch',
-  status_reason: 'Status Reason',
-  upstream: 'Upstream',
-  path_prefix: 'Path Prefix',
-  host: 'Host',
+const FIELD_LABEL_KEYS: Record<string, TranslationKey> = {
+  phase: 'history.field.phase',
+  ttl_seconds: 'history.field.ttl_seconds',
+  enable_background_refresh: 'history.field.enable_background_refresh',
+  refresh_interval_seconds: 'history.field.refresh_interval_seconds',
+  stale_if_error_seconds: 'history.field.stale_if_error_seconds',
+  canary_sample_rate: 'history.field.canary_sample_rate',
+  max_drift_rate: 'history.field.max_drift_rate',
+  cache_key_headers: 'history.field.cache_key_headers',
+  include_request_body: 'history.field.include_request_body',
+  cache_key_body_fields: 'history.field.cache_key_body_fields',
+  purge_epoch: 'history.field.purge_epoch',
+  status_reason: 'history.field.status_reason',
+  upstream: 'history.field.upstream',
+  path_prefix: 'history.field.path_prefix',
+  host: 'history.field.host',
 };
 
 export function RulesetHistoryPage({
@@ -125,6 +127,7 @@ export function RulesetHistoryPage({
   loading,
   onInspectEndpoint,
 }: RulesetHistoryPageProps) {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [serviceFilter, setServiceFilter] = useState('');
   const [actionFilter, setActionFilter] = useState('');
@@ -154,21 +157,23 @@ export function RulesetHistoryPage({
   }, [entries, serviceFilter, actionFilter, search]);
 
   if (loading && entries.length === 0) {
-    return <LoadingPanel label="Loading ruleset version history..." />;
+    return <LoadingPanel label={t('history.loading')} />;
   }
 
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Ruleset History"
-        subtitle="Audit log of every ruleset version bump synced to proxies and the exact field changes made"
+        title={t('history.title')}
+        subtitle={t('history.subtitle')}
         actions={
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-mono text-xs font-semibold text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/15 dark:text-sky-300">
-              Current Ruleset: v{rulesetVersion}
+              {t('history.currentRuleset', { version: rulesetVersion })}
             </span>
             <span className="inline-flex items-center rounded-lg border border-slate-200 bg-surface-900 px-2.5 py-1 font-mono text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-              {entries.length} {entries.length === 1 ? 'revision' : 'revisions'}
+              {t(entries.length === 1 ? 'history.revisionSingle' : 'history.revisionPlural', {
+                count: entries.length,
+              })}
             </span>
           </div>
         }
@@ -182,7 +187,7 @@ export function RulesetHistoryPage({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by version (v5), route, field, or summary..."
+            placeholder={t('history.searchPlaceholder')}
             className="input-field w-full pl-8"
           />
         </div>
@@ -192,7 +197,7 @@ export function RulesetHistoryPage({
           onChange={(e) => setServiceFilter(e.target.value)}
           className="input-field"
         >
-          <option value="">All services</option>
+          <option value="">{t('common.allServices')}</option>
           {services.map((svc) => (
             <option key={svc} value={svc}>
               {svc}
@@ -205,10 +210,10 @@ export function RulesetHistoryPage({
           onChange={(e) => setActionFilter(e.target.value)}
           className="input-field"
         >
-          <option value="">All actions</option>
+          <option value="">{t('common.allActions')}</option>
           {Object.entries(ACTION_META).map(([key, meta]) => (
             <option key={key} value={key}>
-              {meta.label}
+              {t(meta.labelKey)}
             </option>
           ))}
         </select>
@@ -223,7 +228,7 @@ export function RulesetHistoryPage({
             }}
             className="btn-ghost text-xs"
           >
-            Clear filters
+            {t('common.clearFilters')}
           </button>
         )}
       </div>
@@ -232,23 +237,26 @@ export function RulesetHistoryPage({
       {filtered.length === 0 ? (
         <EmptyState
           icon={History}
-          title={entries.length === 0 ? 'No ruleset changes recorded yet' : 'No matching history entries'}
+          title={entries.length === 0 ? t('history.emptyNoneTitle') : t('history.emptyFilterTitle')}
           description={
             entries.length === 0
-              ? 'Create, edit, promote, purge, or roll back a cache rule to see each ruleset version and its field-level diff here.'
-              : 'Try clearing or adjusting your search and filter criteria.'
+              ? t('history.emptyNoneDesc')
+              : t('history.emptyFilterDesc')
           }
         />
       ) : (
         <div className="relative space-y-3 before:absolute before:bottom-4 before:left-5 before:top-4 before:w-px before:bg-slate-200 dark:before:bg-slate-800">
           {filtered.map((entry) => {
-            const meta = ACTION_META[entry.action] ?? {
-              label: entry.action,
-              icon: History,
-              badgeClass:
-                'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
-              dotClass: 'bg-slate-400',
-            };
+            const matchedMeta = ACTION_META[entry.action];
+            const meta = matchedMeta
+              ? { ...matchedMeta, label: t(matchedMeta.labelKey) }
+              : {
+                  label: entry.action,
+                  icon: History,
+                  badgeClass:
+                    'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                  dotClass: 'bg-slate-400',
+                };
             const Icon = meta.icon;
             const changes = entry.changes ?? [];
             const canInspect = Boolean(entry.service_id && entry.method && entry.route_template);
@@ -278,12 +286,12 @@ export function RulesetHistoryPage({
 
                       {/* Actor Pill */}
                       <span className="rounded-md border border-slate-200 bg-surface-850 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-400">
-                        by {entry.actor}
+                        {t('history.byActor', { actor: entry.actor })}
                       </span>
 
                       {entry.rule_version ? (
                         <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                          rule rev {entry.rule_version}
+                          {t('history.ruleRev', { rev: entry.rule_version })}
                         </span>
                       ) : null}
                     </div>
@@ -291,7 +299,7 @@ export function RulesetHistoryPage({
                     <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="font-mono">{formatClockTime(entry.timestamp)}</span>
                       <span>·</span>
-                      <span>{formatRelativeTime(entry.timestamp)}</span>
+                      <span>{formatRelativeTime(entry.timestamp, t)}</span>
                     </div>
                   </div>
 
@@ -335,7 +343,7 @@ export function RulesetHistoryPage({
                           className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-surface-850 px-2.5 py-1 text-[11px] dark:border-slate-800 dark:bg-surface-950"
                         >
                           <span className="font-medium text-slate-600 dark:text-slate-400">
-                            {FIELD_LABELS[c.field] ?? c.field}:
+                            {FIELD_LABEL_KEYS[c.field] ? t(FIELD_LABEL_KEYS[c.field]) : c.field}:
                           </span>
                           {c.from ? (
                             <>

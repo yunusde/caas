@@ -20,6 +20,7 @@ import type { CacheRule, EndpointProfile, RuleWithStats } from '../api/types';
 import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
+import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import { describeStatusReason, formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
 import {
@@ -45,6 +46,7 @@ export function ShadowPage({
   onNavigateToSuggestions,
   onInspectEndpoint,
 }: ShadowPageProps) {
+  const { t } = useI18n();
   const { notify } = useToast();
   const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -112,12 +114,15 @@ export function ShadowPage({
       await api.promoteRule(id);
       notify(
         'success',
-        'Rule Promoted to Live!',
-        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now actively serving cached responses.`,
+        t('shadow.toastPromotedTitle'),
+        t('shadow.toastPromotedDesc', {
+          method: r.rule.method,
+          route: r.rule.route_template || r.rule.path_pattern,
+        }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Promotion failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastPromoteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -132,11 +137,11 @@ export function ShadowPage({
     setBusyMap((prev) => ({ ...prev, [id]: 'delete' }));
     try {
       await api.deleteRule(id);
-      notify('info', 'Shadow rule deleted', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      notify('info', t('shadow.toastDeleted'), `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
       setConfirmDeleteId(null);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastDeleteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -156,12 +161,15 @@ export function ShadowPage({
       });
       notify(
         'info',
-        'Demoted to Proxy',
-        `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern} is now proxying directly to upstream without caching.`,
+        t('shadow.toastDemotedTitle'),
+        t('shadow.toastDemotedDesc', {
+          method: r.rule.method,
+          route: r.rule.route_template || r.rule.path_pattern,
+        }),
       );
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to demote to proxy-only', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastDemoteFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -176,10 +184,10 @@ export function ShadowPage({
     setBusyMap((prev) => ({ ...prev, [id]: 'dismiss' }));
     try {
       await api.updateRule(id, { status_reason: '' });
-      notify('info', 'Notice dismissed', `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
+      notify('info', t('shadow.toastNoticeDismissed'), `${r.rule.method} ${r.rule.route_template || r.rule.path_pattern}`);
       await onRefresh();
     } catch (err) {
-      notify('error', 'Failed to dismiss notice', err instanceof Error ? err.message : undefined);
+      notify('error', t('shadow.toastNoticeFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setBusyMap((prev) => {
         const next = { ...prev };
@@ -190,14 +198,14 @@ export function ShadowPage({
   };
 
   if (loading && rules.length === 0) {
-    return <LoadingPanel label="Loading shadow validation rules…" />;
+    return <LoadingPanel label={t('shadow.loading')} />;
   }
 
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Shadow Validation"
-        subtitle="Risk-free dry-run evaluation comparing cached hashes against live upstream responses before promotion."
+        title={t('shadow.title')}
+        subtitle={t('shadow.subtitle')}
         actions={
           <button
             type="button"
@@ -205,7 +213,7 @@ export function ShadowPage({
             className={`btn-secondary ${showReadinessConfig ? 'ring-1 ring-sky-400 dark:ring-sky-500/60' : ''}`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            Readiness Thresholds
+            {t('shadow.readinessThresholds')}
           </button>
         }
       />
@@ -215,12 +223,11 @@ export function ShadowPage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Promotion Readiness Thresholds
+                {t('shadow.configTitle')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Required samples = clamp(ceil(TPS × multiplier), min, max). Example at 5 TPS:{' '}
-                <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
-                  {formatNumber(
+                {t('shadow.configFormula', {
+                  count: formatNumber(
                     Math.min(
                       readinessConfig.maxSamples,
                       Math.max(
@@ -228,27 +235,25 @@ export function ShadowPage({
                         Math.ceil(5 * readinessConfig.tpsMultiplierSeconds),
                       ),
                     ),
-                  )}{' '}
-                  samples
-                </span>
-                .
+                  ),
+                })}
               </p>
             </div>
             <button
               type="button"
               onClick={resetReadinessConfig}
               className="btn-ghost text-xs"
-              title="Reset thresholds to defaults"
+              title={t('shadow.resetTitle')}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset Defaults
+              {t('common.resetDefaults')}
             </button>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                TPS Multiplier (sec)
+                {t('shadow.tpsMultiplier')}
               </label>
               <input
                 type="number"
@@ -268,7 +273,7 @@ export function ShadowPage({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                Min Samples
+                {t('shadow.minSamples')}
               </label>
               <input
                 type="number"
@@ -287,7 +292,7 @@ export function ShadowPage({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                Max Samples
+                {t('shadow.maxSamples')}
               </label>
               <input
                 type="number"
@@ -306,7 +311,7 @@ export function ShadowPage({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                Min Accuracy (%)
+                {t('shadow.minAccuracy')}
               </label>
               <input
                 type="number"
@@ -325,7 +330,7 @@ export function ShadowPage({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                Soak Multiplier (×TTL)
+                {t('shadow.soakMultiplier')}
               </label>
               <input
                 type="number"
@@ -347,20 +352,24 @@ export function ShadowPage({
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <SummaryCard label="Shadow Rules" value={String(shadowRules.length)} />
-        <SummaryCard label="Shadow Comparisons" value={formatNumber(summary.total)} />
+        <SummaryCard label={t('shadow.summary.rules')} value={String(shadowRules.length)} />
+        <SummaryCard label={t('shadow.summary.comparisons')} value={formatNumber(summary.total)} />
         <SummaryCard
-          label="Weighted Accuracy"
+          label={t('shadow.summary.weightedAccuracy')}
           value={summary.total > 0 ? formatRatePct(summary.accuracy) : '—'}
           tone={summary.accuracy >= 0.95 ? 'emerald' : summary.total > 0 ? 'amber' : 'slate'}
         />
         <SummaryCard
-          label="Ready to Promote"
+          label={t('shadow.summary.readyToPromote')}
           value={String(summary.readyCount)}
           sub={
             summary.demoted > 0
-              ? `${summary.demoted} demoted by circuit breaker`
-              : `≥${readinessConfig.minAccuracyPct}% accuracy, ${readinessConfig.tpsMultiplierSeconds}s×TPS samples & ≥${readinessConfig.soakTtlMultiplier}×TTL soak`
+              ? t('shadow.summary.demotedByBreaker', { count: summary.demoted })
+              : t('shadow.summary.thresholdSub', {
+                  acc: readinessConfig.minAccuracyPct,
+                  tps: readinessConfig.tpsMultiplierSeconds,
+                  soak: readinessConfig.soakTtlMultiplier,
+                })
           }
           tone={summary.demoted > 0 ? 'rose' : 'sky'}
         />
@@ -368,12 +377,12 @@ export function ShadowPage({
 
       {shadowRules.length === 0 ? (
         <EmptyState
-          title="No Rules in Shadow Mode"
-          description="Select a discovered endpoint in the Suggestions Inbox and click 'Test in Shadow' to begin silent hash comparison without impacting clients."
+          title={t('shadow.emptyTitle')}
+          description={t('shadow.emptyDesc')}
           icon={FlaskConical}
           action={
             <button type="button" onClick={onNavigateToSuggestions} className="btn-primary">
-              Go to Suggestions Inbox
+              {t('shadow.goToSuggestions')}
             </button>
           }
         />
@@ -384,6 +393,7 @@ export function ShadowPage({
             const readiness = evaluateShadowReadiness(rule, stats, {
               requestsPerMinute: getEndpointRpm(rule),
               config: readinessConfig,
+              t,
             });
             const { totalSamples, accuracyPct, isReady: isReadyToPromote, notReadyReason, badgeText } = readiness;
             const busy = busyMap[rule.rule_id];
@@ -427,7 +437,7 @@ export function ShadowPage({
                         })
                       }
                       className="truncate text-left font-mono text-sm font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                      title="Click to inspect endpoint telemetry, concrete keys, and recent requests"
+                      title={t('suggestions.inspectTooltip')}
                     >
                       {rule.route_template || rule.path_pattern}
                     </button>
@@ -435,7 +445,7 @@ export function ShadowPage({
                     <PhaseBadge phase={rule.phase} />
                     {isReadyToPromote ? (
                       <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300">
-                        Ready
+                        {t('common.ready')}
                       </span>
                     ) : (
                       <span
@@ -456,7 +466,7 @@ export function ShadowPage({
                       className="btn-secondary"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      Edit
+                      {t('common.edit')}
                     </button>
 
                     <button
@@ -464,14 +474,14 @@ export function ShadowPage({
                       disabled={Boolean(busy)}
                       onClick={() => void handleDemoteToProxy(item)}
                       className="btn-amber"
-                      title="Stop shadow validation and pass traffic straight through proxy"
+                      title={t('shadow.demoteToProxyTitle')}
                     >
                       {busy === 'pause' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <PauseCircle className="h-3.5 w-3.5" />
                       )}
-                      Demote to Proxy
+                      {t('shadow.demoteToProxy')}
                     </button>
 
                     {confirmDeleteId === rule.rule_id ? (
@@ -487,14 +497,14 @@ export function ShadowPage({
                           ) : (
                             <Trash2 className="h-3.5 w-3.5" />
                           )}
-                          Confirm
+                          {t('common.confirm')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           className="btn-ghost"
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                       </div>
                     ) : (
@@ -503,7 +513,7 @@ export function ShadowPage({
                         disabled={Boolean(busy)}
                         onClick={() => setConfirmDeleteId(rule.rule_id)}
                         className="btn-ghost text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
-                        title="Delete rule"
+                        title={t('shadow.deleteRuleTitle')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -520,8 +530,8 @@ export function ShadowPage({
                       }
                       title={
                         isReadyToPromote
-                          ? 'Promote validated rule to Live caching'
-                          : `${notReadyReason}. Click to promote anyway.`
+                          ? t('shadow.promoteReadyTitle')
+                          : t('shadow.promoteForceTitle', { reason: notReadyReason })
                       }
                     >
                       {busy === 'promote' ? (
@@ -529,19 +539,23 @@ export function ShadowPage({
                       ) : (
                         <Rocket className="h-3.5 w-3.5" />
                       )}
-                      {isReadyToPromote ? 'Promote to Live' : 'Force Promote'}
+                      {isReadyToPromote ? t('shadow.promoteToLive') : t('shadow.forcePromote')}
                     </button>
                   </div>
                 </div>
 
                 <div className="space-y-4 p-5">
                   {isDemoted && (() => {
-                    const desc = describeStatusReason(rule.status_reason, {
-                      driftRate: stats.canary_drift,
-                      maxDriftRate: rule.max_drift_rate,
-                      sampleCount: stats.canary_match + stats.canary_mismatch,
-                      ttlSeconds: rule.ttl_seconds,
-                    });
+                    const desc = describeStatusReason(
+                      rule.status_reason,
+                      {
+                        driftRate: stats.canary_drift,
+                        maxDriftRate: rule.max_drift_rate,
+                        sampleCount: stats.canary_match + stats.canary_mismatch,
+                        ttlSeconds: rule.ttl_seconds,
+                      },
+                      t,
+                    );
                     return (
                       <div className="flex items-start justify-between gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
                         <div className="flex items-start gap-2.5">
@@ -559,8 +573,8 @@ export function ShadowPage({
                           disabled={Boolean(busy)}
                           onClick={() => void handleDismissNotice(item)}
                           className="shrink-0 rounded-md p-1 text-amber-700/75 transition hover:bg-amber-200/60 hover:text-amber-950 disabled:opacity-40 dark:text-amber-300/75 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
-                          title="Dismiss message"
-                          aria-label="Dismiss message"
+                          title={t('common.dismissMessage')}
+                          aria-label={t('common.dismissMessage')}
                         >
                           {busy === 'dismiss' ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -579,25 +593,25 @@ export function ShadowPage({
                         <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span className="font-mono font-semibold">{formatNumber(stats.shadow_match)}</span>{' '}
-                          <span className="text-slate-500 dark:text-slate-400">matches</span>
+                          <span className="text-slate-500 dark:text-slate-400">{t('shadow.matches')}</span>
                         </span>
                         <span className="flex items-center gap-1.5 text-rose-600 dark:text-rose-300">
                           <XCircle className="h-3.5 w-3.5" />
                           <span className="font-mono font-semibold">{formatNumber(stats.shadow_mismatch)}</span>{' '}
-                          <span className="text-slate-500 dark:text-slate-400">mismatches</span>
+                          <span className="text-slate-500 dark:text-slate-400">{t('shadow.mismatches')}</span>
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Samples:{' '}
+                          {t('shadow.samples')}{' '}
                           <span className="font-mono font-medium text-slate-900 dark:text-slate-200">
                             {formatNumber(totalSamples)} / {formatNumber(readiness.minSamples)}
                           </span>
                           {readiness.remainingSamples > 0 ? (
                             <span className="ml-1.5 font-mono text-amber-600 dark:text-amber-300">
-                              ({formatNumber(readiness.remainingSamples)} more needed)
+                              {t('shadow.moreNeeded', { count: formatNumber(readiness.remainingSamples) })}
                             </span>
                           ) : (
                             <span className="ml-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-                              (target met)
+                              {t('shadow.targetMet')}
                             </span>
                           )}
                           {readiness.effectiveTps > 0 && (
@@ -608,7 +622,9 @@ export function ShadowPage({
                         </span>
                       </div>
                       <span className={`font-mono text-sm font-bold ${accuracyText}`}>
-                        {totalSamples > 0 ? `${accuracyPct.toFixed(1)}% accuracy` : 'Awaiting samples…'}
+                        {totalSamples > 0
+                          ? t('shadow.accuracyPct', { pct: accuracyPct.toFixed(1) })
+                          : t('shadow.awaitingSamples')}
                       </span>
                     </div>
 
@@ -630,19 +646,25 @@ export function ShadowPage({
                         <RefreshCw className="h-3 w-3 text-sky-600 dark:text-sky-400" />
                         {rule.enable_background_refresh
                           ? `SWR ${formatDuration(rule.refresh_interval_seconds)}`
-                          : 'SWR Off'}
+                          : t('shadow.swrOff')}
                       </span>
                       <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
-                        Soak {formatDuration(readiness.elapsedSoakSeconds)} / {formatDuration(readiness.requiredSoakSeconds)}
+                        {t('shadow.soakMeta', {
+                          elapsed: formatDuration(readiness.elapsedSoakSeconds),
+                          required: formatDuration(readiness.requiredSoakSeconds),
+                        })}
                       </span>
                       <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300">
-                        Canary {formatRatePct(rule.canary_sample_rate)} · Max Drift {formatRatePct(rule.max_drift_rate)}
+                        {t('shadow.canaryMeta', {
+                          rate: formatRatePct(rule.canary_sample_rate),
+                          max: formatRatePct(rule.max_drift_rate),
+                        })}
                       </span>
                       <span className="rounded border border-slate-200 bg-surface-850 px-2 py-0.5 font-mono text-slate-500 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400">
-                        Pattern: {rule.path_pattern}
+                        {t('shadow.patternMeta', { pattern: rule.path_pattern })}
                       </span>
                     </div>
-                    <span>Updated {formatRelativeTime(stats.updated_at || rule.updated_at)}</span>
+                    <span>{t('common.updated', { time: formatRelativeTime(stats.updated_at || rule.updated_at, t) })}</span>
                   </div>
                 </div>
               </div>

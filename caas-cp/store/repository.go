@@ -42,6 +42,7 @@ type Repository interface {
 	UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfile) error
 	GetEndpoint(ctx context.Context, id string) (*schemas.EndpointProfile, error)
 	ListEndpoints(ctx context.Context, serviceID, authSafety string) ([]schemas.EndpointProfile, error)
+	SetEndpointHidden(ctx context.Context, id string, hidden bool) (*schemas.EndpointProfile, error)
 
 	// Suggestions
 	UpsertSuggestion(ctx context.Context, sug schemas.Suggestion) error

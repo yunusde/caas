@@ -35,12 +35,14 @@ import type {
 } from './api/types';
 import { EmergencyPauseModal } from './components/EmergencyPauseModal';
 import { EndpointDetailDrawer } from './components/EndpointDetailDrawer';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import {
   GlobalAlertBanner,
   NotificationCenter,
   type AppNotification,
 } from './components/NotificationCenter';
 import { ErrorBanner } from './components/States';
+import { I18nProvider, useI18n } from './context/I18nContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { usePolling } from './hooks/usePolling';
@@ -76,6 +78,7 @@ interface DashboardSnapshot {
 
 function DashboardShell() {
   const { isDark, toggleTheme } = useTheme();
+  const { t } = useI18n();
   const { notify } = useToast();
   const { config: shadowReadinessConfig } = useShadowReadinessConfig();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -266,11 +269,15 @@ function DashboardShell() {
           id: `breaker:${ev.id}`,
           severity: 'critical',
           category: 'breaker',
-          title: `Auto-demoted to ${ev.to_phase}: ${ev.route_template}`,
-          description: `${ev.reason} (drift ${(ev.drift_rate * 100).toFixed(1)}% over ${ev.sample_count} samples)`,
+          title: t('notif.autoDemoted.title', { phase: ev.to_phase, route: ev.route_template }),
+          description: t('notif.autoDemoted.desc', {
+            reason: ev.reason,
+            drift: (ev.drift_rate * 100).toFixed(1),
+            samples: ev.sample_count,
+          }),
           timestamp: ev.timestamp,
           read: false,
-          actionLabel: 'Review Shadow',
+          actionLabel: t('notif.autoDemoted.action'),
           targetTab: 'shadow',
           endpointLookup: { serviceId: ev.service_id, routeTemplate: ev.route_template },
         });
@@ -281,11 +288,11 @@ function DashboardShell() {
             id: `proxy-offline:${p.proxy_id}:${p.last_seen}`,
             severity: 'warning',
             category: 'proxy',
-            title: `Proxy offline: ${p.proxy_id}`,
-            description: 'Heartbeat missed — check proxy connectivity and ruleset sync.',
+            title: t('notif.proxyOffline.title', { id: p.proxy_id }),
+            description: t('notif.proxyOffline.desc'),
             timestamp: p.last_seen,
             read: false,
-            actionLabel: 'Inspect Proxies',
+            actionLabel: t('notif.proxyOffline.action'),
             targetTab: 'proxies',
           });
         }
@@ -295,11 +302,18 @@ function DashboardShell() {
           id: `shadow-ready-initial:${item.rule.rule_id}`,
           severity: 'success',
           category: 'shadow_ready',
-          title: `Ready to promote: ${item.rule.method} ${item.rule.route_template || item.rule.path_pattern}`,
-          description: `${accuracyPct.toFixed(1)}% accuracy across ${totalSamples} samples (${formatDuration(soakSec)} soak).`,
+          title: t('notif.shadowReady.title', {
+            method: item.rule.method,
+            route: item.rule.route_template || item.rule.path_pattern,
+          }),
+          description: t('notif.shadowReady.desc', {
+            accuracy: accuracyPct.toFixed(1),
+            samples: totalSamples,
+            soak: formatDuration(soakSec),
+          }),
           timestamp: item.stats.updated_at || item.rule.updated_at || new Date().toISOString(),
           read: false,
-          actionLabel: 'Review & Promote',
+          actionLabel: t('notif.shadowReady.action'),
           targetTab: 'shadow',
           endpointLookup: {
             serviceId: item.rule.service_id,
@@ -314,14 +328,19 @@ function DashboardShell() {
           id: `suggestions-initial:${initialPending.length}`,
           severity: 'info',
           category: 'suggestion',
-          title: `${initialPending.length} cache suggestion${initialPending.length > 1 ? 's' : ''} in inbox`,
+          title: t(
+            initialPending.length === 1
+              ? 'notif.suggestionsInitial.titleSingle'
+              : 'notif.suggestionsInitial.titlePlural',
+            { count: initialPending.length },
+          ),
           description: initialPending
             .slice(0, 3)
             .map((s) => `${s.method} ${s.route_template}`)
             .join(', '),
           timestamp: initialPending[0].updated_at || new Date().toISOString(),
           read: false,
-          actionLabel: 'Open Inbox',
+          actionLabel: t('notif.suggestionsInitial.action'),
           targetTab: 'suggestions',
         });
       }
@@ -337,8 +356,12 @@ function DashboardShell() {
     for (const ev of uniqueBreakerEvents) {
       if (tracker.seenBreakerEventIds.has(ev.id)) continue;
       tracker.seenBreakerEventIds.add(ev.id);
-      const title = `Auto-demoted to ${ev.to_phase}: ${ev.route_template}`;
-      const description = `${ev.reason} (drift ${(ev.drift_rate * 100).toFixed(1)}% over ${ev.sample_count} samples)`;
+      const title = t('notif.autoDemoted.title', { phase: ev.to_phase, route: ev.route_template });
+      const description = t('notif.autoDemoted.desc', {
+        reason: ev.reason,
+        drift: (ev.drift_rate * 100).toFixed(1),
+        samples: ev.sample_count,
+      });
       newItems.push({
         id: `breaker:${ev.id}`,
         severity: 'critical',
@@ -347,14 +370,14 @@ function DashboardShell() {
         description,
         timestamp: ev.timestamp || new Date().toISOString(),
         read: false,
-        actionLabel: 'Review Shadow',
+        actionLabel: t('notif.autoDemoted.action'),
         targetTab: 'shadow',
         endpointLookup: { serviceId: ev.service_id, routeTemplate: ev.route_template },
       });
       notify('error', title, description, {
         durationMs: 10000,
         action: {
-          label: 'Review Shadow',
+          label: t('notif.autoDemoted.action'),
           onClick: () => setActiveTab('shadow'),
         },
       });
@@ -374,11 +397,14 @@ function DashboardShell() {
           id: `suggestion:${s.id}`,
           severity: 'info',
           category: 'suggestion',
-          title: `New cache suggestion: ${s.method} ${s.route_template}`,
-          description: `Recommended TTL ${s.suggested_ttl_seconds}s · Est. ${Math.round(s.simulated_hit_rate * 100)}% hit rate`,
+          title: t('notif.suggestionNew.title', { method: s.method, route: s.route_template }),
+          description: t('notif.suggestionNew.desc', {
+            ttl: s.suggested_ttl_seconds,
+            hitRate: Math.round(s.simulated_hit_rate * 100),
+          }),
           timestamp: s.updated_at || new Date().toISOString(),
           read: false,
-          actionLabel: 'Open Inbox',
+          actionLabel: t('notif.suggestionsInitial.action'),
           targetTab: 'suggestions',
           endpointLookup: { endpointId: s.endpoint_id },
         });
@@ -387,12 +413,15 @@ function DashboardShell() {
         const s = newlyPending[0];
         notify(
           'info',
-          `New cache suggestion: ${s.method} ${s.route_template}`,
-          `TTL ${s.suggested_ttl_seconds}s · Est. ${Math.round(s.simulated_hit_rate * 100)}% hit rate`,
+          t('notif.suggestionNew.title', { method: s.method, route: s.route_template }),
+          t('notif.suggestionNew.toastDesc', {
+            ttl: s.suggested_ttl_seconds,
+            hitRate: Math.round(s.simulated_hit_rate * 100),
+          }),
           {
             durationMs: 6500,
             action: {
-              label: 'Open Inbox',
+              label: t('notif.suggestionsInitial.action'),
               onClick: () => setActiveTab('suggestions'),
             },
           },
@@ -400,7 +429,7 @@ function DashboardShell() {
       } else {
         notify(
           'info',
-          `${newlyPending.length} new cache suggestions discovered`,
+          t('notif.suggestionsDiscovered.title', { count: newlyPending.length }),
           newlyPending
             .slice(0, 3)
             .map((s) => `${s.method} ${s.route_template}`)
@@ -408,7 +437,7 @@ function DashboardShell() {
           {
             durationMs: 6500,
             action: {
-              label: 'Open Inbox',
+              label: t('notif.suggestionsInitial.action'),
               onClick: () => setActiveTab('suggestions'),
             },
           },
@@ -427,6 +456,7 @@ function DashboardShell() {
         requestsPerMinute: rpm,
         nowMs,
         config: shadowReadinessConfig,
+        t,
       });
       if (!readiness.isReady) {
         tracker.seenShadowReadyRuleIds.delete(item.rule.rule_id);
@@ -435,8 +465,12 @@ function DashboardShell() {
       if (!tracker.seenShadowReadyRuleIds.has(item.rule.rule_id)) {
         tracker.seenShadowReadyRuleIds.add(item.rule.rule_id);
         const route = item.rule.route_template || item.rule.path_pattern;
-        const title = `Ready to promote: ${item.rule.method} ${route}`;
-        const description = `${readiness.accuracyPct.toFixed(1)}% accuracy across ${readiness.totalSamples} samples (${formatDuration(readiness.elapsedSoakSeconds)} soak).`;
+        const title = t('notif.shadowReady.title', { method: item.rule.method, route });
+        const description = t('notif.shadowReady.desc', {
+          accuracy: readiness.accuracyPct.toFixed(1),
+          samples: readiness.totalSamples,
+          soak: formatDuration(readiness.elapsedSoakSeconds),
+        });
         newItems.push({
           id: `shadow-ready:${item.rule.rule_id}:${Date.now()}`,
           severity: 'success',
@@ -445,7 +479,7 @@ function DashboardShell() {
           description,
           timestamp: new Date().toISOString(),
           read: false,
-          actionLabel: 'Review & Promote',
+          actionLabel: t('notif.shadowReady.action'),
           targetTab: 'shadow',
           endpointLookup: {
             serviceId: item.rule.service_id,
@@ -456,7 +490,7 @@ function DashboardShell() {
         notify('success', title, description, {
           durationMs: 8000,
           action: {
-            label: 'Review & Promote',
+            label: t('notif.shadowReady.action'),
             onClick: () => setActiveTab('shadow'),
           },
         });
@@ -469,8 +503,8 @@ function DashboardShell() {
       tracker.proxyStatuses.set(p.proxy_id, p.status);
       if (!prev || prev === p.status) continue;
       if (p.status === 'offline') {
-        const title = `Proxy disconnected: ${p.proxy_id}`;
-        const description = 'Proxy heartbeat missed — traffic may not be synced.';
+        const title = t('notif.proxyDisconnected.title', { id: p.proxy_id });
+        const description = t('notif.proxyDisconnected.desc');
         newItems.push({
           id: `proxy-down:${p.proxy_id}:${Date.now()}`,
           severity: 'warning',
@@ -479,19 +513,19 @@ function DashboardShell() {
           description,
           timestamp: new Date().toISOString(),
           read: false,
-          actionLabel: 'Inspect Proxies',
+          actionLabel: t('notif.proxyOffline.action'),
           targetTab: 'proxies',
         });
         notify('warning', title, description, {
           durationMs: 8000,
           action: {
-            label: 'Inspect Proxies',
+            label: t('notif.proxyOffline.action'),
             onClick: () => setActiveTab('proxies'),
           },
         });
       } else if (p.status === 'online') {
-        const title = `Proxy reconnected: ${p.proxy_id}`;
-        const description = `Synced at ruleset v${p.current_ruleset_version}.`;
+        const title = t('notif.proxyReconnected.title', { id: p.proxy_id });
+        const description = t('notif.proxyReconnected.desc', { version: p.current_ruleset_version });
         newItems.push({
           id: `proxy-up:${p.proxy_id}:${Date.now()}`,
           severity: 'success',
@@ -500,7 +534,7 @@ function DashboardShell() {
           description,
           timestamp: new Date().toISOString(),
           read: false,
-          actionLabel: 'View Proxies',
+          actionLabel: t('notif.proxyReconnected.action'),
           targetTab: 'proxies',
         });
         notify('success', title, description);
@@ -516,6 +550,7 @@ function DashboardShell() {
       tracker.endpointAuthSafety.set(ep.id, ep.auth_safety);
 
       if (isNew) {
+        if (ep.hidden) continue;
         newlyDiscoveredEndpoints.push(ep);
         const isBlockedSafety =
           ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache';
@@ -523,13 +558,19 @@ function DashboardShell() {
           id: `endpoint-new:${ep.id}`,
           severity: isBlockedSafety ? 'warning' : 'info',
           category: 'endpoint',
-          title: `Endpoint discovered: ${ep.method} ${ep.route_template}`,
+          title: t('notif.endpointDiscovered.title', { method: ep.method, route: ep.route_template }),
           description: isBlockedSafety
-            ? `${ep.service_id} · Blocked (${ep.block_reason || ep.auth_safety})`
-            : `${ep.service_id} · ${ep.auth_safety.replace(/_/g, ' ')}`,
+            ? t('notif.endpointDiscovered.blockedDesc', {
+                service: ep.service_id,
+                reason: ep.block_reason || ep.auth_safety,
+              })
+            : t('notif.endpointDiscovered.desc', {
+                service: ep.service_id,
+                safety: ep.auth_safety.replace(/_/g, ' '),
+              }),
           timestamp: ep.first_seen || new Date().toISOString(),
           read: false,
-          actionLabel: 'Inspect Endpoint',
+          actionLabel: t('notif.endpointDiscovered.action'),
           targetTab: 'endpoints',
           endpointLookup: { endpointId: ep.id },
         });
@@ -538,11 +579,11 @@ function DashboardShell() {
 
       if (prevSafety && prevSafety !== ep.auth_safety) {
         if (ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache') {
-          const title = `Endpoint blocked: ${ep.method} ${ep.route_template}`;
+          const title = t('notif.endpointBlocked.title', { method: ep.method, route: ep.route_template });
           const description =
             ep.block_reason ||
             ep.auth_safety_note ||
-            `Classified as ${ep.auth_safety.replace(/_/g, ' ')} — excluded from shared caching.`;
+            t('notif.endpointBlocked.fallbackDesc', { safety: ep.auth_safety.replace(/_/g, ' ') });
           newItems.push({
             id: `endpoint-safety:${ep.id}:${ep.auth_safety}:${Date.now()}`,
             severity: 'warning',
@@ -551,14 +592,14 @@ function DashboardShell() {
             description,
             timestamp: ep.last_seen || new Date().toISOString(),
             read: false,
-            actionLabel: 'Inspect Endpoint',
+            actionLabel: t('notif.endpointDiscovered.action'),
             targetTab: 'endpoints',
             endpointLookup: { endpointId: ep.id },
           });
           notify('warning', title, description, {
             durationMs: 7000,
             action: {
-              label: 'Inspect Endpoint',
+              label: t('notif.endpointDiscovered.action'),
               onClick: () => {
                 setActiveTab('endpoints');
                 setInspectedEndpointId(ep.id);
@@ -566,9 +607,8 @@ function DashboardShell() {
             },
           });
         } else if (prevSafety === 'unverified_auth' && ep.auth_safety === 'shared_behind_auth') {
-          const title = `Auth safety verified: ${ep.method} ${ep.route_template}`;
-          const description =
-            ep.auth_safety_note || 'Verified shared payload across distinct authenticated users.';
+          const title = t('notif.endpointVerified.title', { method: ep.method, route: ep.route_template });
+          const description = ep.auth_safety_note || t('notif.endpointVerified.fallbackDesc');
           newItems.push({
             id: `endpoint-verified:${ep.id}:${Date.now()}`,
             severity: 'success',
@@ -577,14 +617,14 @@ function DashboardShell() {
             description,
             timestamp: ep.last_seen || new Date().toISOString(),
             read: false,
-            actionLabel: 'Inspect Endpoint',
+            actionLabel: t('notif.endpointDiscovered.action'),
             targetTab: 'endpoints',
             endpointLookup: { endpointId: ep.id },
           });
           notify('success', title, description, {
             durationMs: 6000,
             action: {
-              label: 'Inspect Endpoint',
+              label: t('notif.endpointDiscovered.action'),
               onClick: () => {
                 setActiveTab('endpoints');
                 setInspectedEndpointId(ep.id);
@@ -601,14 +641,14 @@ function DashboardShell() {
         ep.auth_safety === 'personalized_private' || ep.auth_safety === 'explicit_no_cache';
       notify(
         isBlockedSafety ? 'warning' : 'info',
-        `Endpoint discovered: ${ep.method} ${ep.route_template}`,
+        t('notif.endpointDiscovered.title', { method: ep.method, route: ep.route_template }),
         isBlockedSafety
           ? `${ep.service_id} · ${ep.block_reason || ep.auth_safety.replace(/_/g, ' ')}`
           : `${ep.service_id} · ${ep.auth_safety.replace(/_/g, ' ')}`,
         {
           durationMs: 5500,
           action: {
-            label: 'Inspect Endpoint',
+            label: t('notif.endpointDiscovered.action'),
             onClick: () => {
               setActiveTab('endpoints');
               setInspectedEndpointId(ep.id);
@@ -619,7 +659,7 @@ function DashboardShell() {
     } else if (newlyDiscoveredEndpoints.length > 1) {
       notify(
         'info',
-        `${newlyDiscoveredEndpoints.length} new endpoints discovered`,
+        t('notif.endpointsDiscovered.title', { count: newlyDiscoveredEndpoints.length }),
         newlyDiscoveredEndpoints
           .slice(0, 3)
           .map((ep) => `${ep.method} ${ep.route_template}`)
@@ -627,7 +667,7 @@ function DashboardShell() {
         {
           durationMs: 5500,
           action: {
-            label: 'Open Explorer',
+            label: t('notif.endpointsDiscovered.action'),
             onClick: () => setActiveTab('endpoints'),
           },
         },
@@ -637,7 +677,7 @@ function DashboardShell() {
     if (newItems.length > 0) {
       setNotifications((prev) => [...newItems, ...prev].slice(0, 40));
     }
-  }, [data, notify, findEndpointRpm, shadowReadinessConfig]);
+  }, [data, notify, findEndpointRpm, shadowReadinessConfig, t]);
 
   const handleInspectEndpoint = useCallback(
     (target: EndpointLookup) => {
@@ -666,14 +706,14 @@ function DashboardShell() {
       } else {
         notify(
           'info',
-          'No endpoint profile observed yet',
+          t('notif.noEndpointProfile.title'),
           normRoute
-            ? `Send traffic to ${normRoute} through caas-proxy to inspect live telemetry.`
-            : 'Send traffic through caas-proxy to inspect endpoint telemetry.',
+            ? t('notif.noEndpointProfile.descWithRoute', { route: normRoute })
+            : t('notif.noEndpointProfile.descGeneric'),
         );
       }
     },
-    [endpoints, notify],
+    [endpoints, notify, t],
   );
 
   const navItems: {
@@ -683,20 +723,20 @@ function DashboardShell() {
     badge?: number;
     badgeTone?: 'sky' | 'indigo' | 'emerald' | 'slate';
   }[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'flow', label: 'Traffic Flow', icon: Workflow },
-    { id: 'suggestions', label: 'Suggestions Inbox', icon: Sparkles, badge: pendingCount, badgeTone: 'sky' },
-    { id: 'shadow', label: 'Shadow Validation', icon: FlaskConical, badge: shadowCount, badgeTone: 'indigo' },
-    { id: 'live', label: 'Live Rules', icon: Radio, badge: liveCount, badgeTone: 'emerald' },
-    { id: 'endpoints', label: 'Endpoints Explorer', icon: Compass, badge: endpoints.length, badgeTone: 'slate' },
+    { id: 'overview', label: t('app.nav.overview'), icon: LayoutDashboard },
+    { id: 'flow', label: t('app.nav.flow'), icon: Workflow },
+    { id: 'suggestions', label: t('app.nav.suggestions'), icon: Sparkles, badge: pendingCount, badgeTone: 'sky' },
+    { id: 'shadow', label: t('app.nav.shadow'), icon: FlaskConical, badge: shadowCount, badgeTone: 'indigo' },
+    { id: 'live', label: t('app.nav.live'), icon: Radio, badge: liveCount, badgeTone: 'emerald' },
+    { id: 'endpoints', label: t('app.nav.endpoints'), icon: Compass, badge: endpoints.filter((e) => !e.hidden).length, badgeTone: 'slate' },
     {
       id: 'proxies',
-      label: 'Connected Proxies',
+      label: t('app.nav.proxies'),
       icon: Server,
       badge: overview?.connected_proxies ?? proxies.filter((p) => p.status === 'online').length,
       badgeTone: 'emerald',
     },
-    { id: 'history', label: 'Ruleset History', icon: History, badge: rulesetHistory.length, badgeTone: 'slate' },
+    { id: 'history', label: t('app.nav.history'), icon: History, badge: rulesetHistory.length, badgeTone: 'slate' },
   ];
 
   const isConnected = error === null && (data !== null || loading);
@@ -717,7 +757,7 @@ function DashboardShell() {
                 v1
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Adaptive Cache Control Plane</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{t('app.subtitle')}</p>
           </div>
         </div>
 
@@ -769,10 +809,14 @@ function DashboardShell() {
           <div className="mx-3 mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-500/35 dark:bg-rose-950/30">
             <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
               <ShieldAlert className="h-4 w-4 shrink-0" />
-              <span>{breakerCount} Circuit-Breaker Alert{breakerCount > 1 ? 's' : ''}</span>
+              <span>
+                {t(breakerCount === 1 ? 'app.sidebar.breakerAlertSingle' : 'app.sidebar.breakerAlerts', {
+                  count: breakerCount,
+                })}
+              </span>
             </div>
             <p className="mt-1 text-[11px] text-rose-700/80 dark:text-rose-200/80">
-              Live rule drift triggered auto-demotion.
+              {t('app.sidebar.breakerDesc')}
             </p>
             <button
               type="button"
@@ -782,7 +826,7 @@ function DashboardShell() {
               }}
               className="mt-2 text-[11px] font-semibold text-rose-700 underline-offset-2 hover:underline dark:text-rose-300"
             >
-              Inspect alerts →
+              {t('app.sidebar.inspectAlerts')}
             </button>
           </div>
         )}
@@ -793,11 +837,11 @@ function DashboardShell() {
             type="button"
             onClick={() => setActiveTab('history')}
             className="flex w-full items-center justify-between rounded-md py-0.5 text-left transition hover:text-sky-600 dark:hover:text-sky-300"
-            title="View Ruleset History"
+            title={t('app.sidebar.viewRulesetHistory')}
           >
             <span className="flex items-center gap-1.5">
               <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-              Ruleset Version
+              {t('app.sidebar.rulesetVersion')}
             </span>
             <span className="font-mono font-semibold text-slate-900 dark:text-slate-200">v{rulesetVersion}</span>
           </button>
@@ -805,9 +849,9 @@ function DashboardShell() {
             type="button"
             onClick={() => setActiveTab('proxies')}
             className="mt-1.5 flex w-full items-center justify-between rounded-md py-0.5 text-left transition hover:text-emerald-600 dark:hover:text-emerald-300"
-            title="Manage Connected Proxies"
+            title={t('app.sidebar.manageProxies')}
           >
-            <span>Connected Proxies</span>
+            <span>{t('app.sidebar.connectedProxies')}</span>
             <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300">
               {overview?.connected_proxies ?? 0}
             </span>
@@ -838,26 +882,26 @@ function DashboardShell() {
                 }`}
               >
                 {isConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                {isConnected ? 'Control Plane Online' : 'Disconnected'}
+                {isConnected ? t('app.header.online') : t('app.header.disconnected')}
               </span>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
                 className="hidden rounded-full border border-slate-200 bg-surface-850 px-2.5 py-1 font-mono text-[11px] text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-800 dark:bg-surface-950 dark:text-slate-400 dark:hover:border-sky-500/40 dark:hover:text-sky-300 sm:inline-flex"
-                title="View Ruleset History"
+                title={t('app.sidebar.viewRulesetHistory')}
               >
-                Ruleset v{rulesetVersion}
+                {t('app.header.rulesetVersion', { version: rulesetVersion })}
               </button>
 
               {lastUpdated && (
                 <span className="hidden text-[11px] text-slate-500 md:inline">
-                  Updated {formatClockTime(lastUpdated)}
+                  {t('app.header.updatedAt', { time: formatClockTime(lastUpdated) })}
                 </span>
               )}
             </div>
 
-            {/* Emergency Kill-Switch, Notifications, Theme, Polling & Refresh Controls */}
+            {/* Emergency Kill-Switch, Notifications, Language, Theme, Polling & Refresh Controls */}
             <div className="flex items-center gap-2">
               <NotificationCenter
                 notifications={notifications}
@@ -882,34 +926,35 @@ function DashboardShell() {
                 className="btn !py-1.5 text-[11px] border border-rose-300 bg-rose-50 font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-rose-500/45 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
                 title={
                   liveCount + shadowCount > 0
-                    ? `Emergency switch all ${liveCount + shadowCount} active rules to Proxy mode`
-                    : 'No active rules to switch to Proxy'
+                    ? t('app.header.proxyAllTitle', { count: liveCount + shadowCount })
+                    : t('app.header.proxyAllEmptyTitle')
                 }
               >
                 <AlertOctagon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Proxy All</span>
+                <span className="hidden sm:inline">{t('app.header.proxyAll')}</span>
                 {liveCount + shadowCount > 0 && (
                   <span className="rounded bg-rose-200/80 px-1 py-0.2 font-mono text-[10px] text-rose-900 dark:bg-rose-500/30 dark:text-rose-100">
                     {liveCount + shadowCount}
                   </span>
                 )}
               </button>
+              <LanguageSwitcher />
               <button
                 type="button"
                 onClick={toggleTheme}
                 className="btn-secondary !py-1.5 text-[11px]"
-                title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={isDark ? t('app.header.switchToLight') : t('app.header.switchToDark')}
+                aria-label={isDark ? t('app.header.switchToLight') : t('app.header.switchToDark')}
               >
                 {isDark ? (
                   <>
                     <Sun className="h-3.5 w-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Light</span>
+                    <span className="hidden sm:inline">{t('app.header.themeLight')}</span>
                   </>
                 ) : (
                   <>
                     <Moon className="h-3.5 w-3.5 text-indigo-600" />
-                    <span className="hidden sm:inline">Dark</span>
+                    <span className="hidden sm:inline">{t('app.header.themeDark')}</span>
                   </>
                 )}
               </button>
@@ -922,17 +967,17 @@ function DashboardShell() {
                     ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
                     : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25'
                 }`}
-                title={pollingEnabled ? 'Pause 3s live polling' : 'Resume 3s live polling'}
+                title={pollingEnabled ? t('app.header.pausePollingTitle') : t('app.header.resumePollingTitle')}
               >
                 {pollingEnabled ? (
                   <>
                     <Pause className="h-3 w-3" />
-                    Live 3s
+                    {t('app.header.livePolling')}
                   </>
                 ) : (
                   <>
                     <Play className="h-3 w-3" />
-                    Paused
+                    {t('app.header.pausedPolling')}
                   </>
                 )}
               </button>
@@ -942,10 +987,10 @@ function DashboardShell() {
                 onClick={() => void refresh()}
                 disabled={refreshing}
                 className="btn-secondary !py-1.5 text-[11px]"
-                title="Refresh now"
+                title={t('app.header.refreshNow')}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-sky-600 dark:text-sky-400' : ''}`} />
-                Refresh
+                {t('app.header.refresh')}
               </button>
             </div>
           </div>
@@ -1061,6 +1106,7 @@ function DashboardShell() {
             <EndpointsPage
               endpoints={endpoints}
               loading={loading}
+              onRefresh={refresh}
               onInspectEndpoint={handleInspectEndpoint}
             />
           )}
@@ -1108,10 +1154,12 @@ function DashboardShell() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <DashboardShell />
-      </ToastProvider>
-    </ThemeProvider>
+    <I18nProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <DashboardShell />
+        </ToastProvider>
+      </ThemeProvider>
+    </I18nProvider>
   );
 }
