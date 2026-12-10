@@ -1,0 +1,52 @@
+Makefile
+  h_b1da08519317bf 60
+caas-cp/analyzer/analyzer.go
+  h_b1da08519317bf 113,457-459,474-476,648-652,681
+caas-cp/store/sql_store.go
+  h_b1da08519317bf 233,381,1002-1005,1014-1015,1039,1049,1064,1098,1142,1157,1165,1178-1180
+caas-shared/schemas/schemas.go
+  h_b1da08519317bf 228
+caas-ui/src/App.tsx
+  h_b1da08519317bf 1047,1077,1089,1102-1103,1113
+caas-ui/src/api/types.ts
+  h_b1da08519317bf 123
+caas-ui/src/components/Badges.tsx
+  h_b1da08519317bf 171-177,181-183,186
+caas-ui/src/components/EndpointDetailDrawer.tsx
+  h_b1da08519317bf 547
+caas-ui/src/components/ProxyGroupSection.tsx
+  h_b1da08519317bf 1-105
+caas-ui/src/i18n/locales/en.ts
+  h_b1da08519317bf 717-720
+caas-ui/src/i18n/locales/tr.ts
+  h_b1da08519317bf 721-724
+caas-ui/src/pages/EndpointsPage.tsx
+  h_b1da08519317bf 2-10,13,20,25-30,35,41-47,54,58-63,128-135,141-152,238,246-248,250-282,284-313,315-317,319-349,351-353,355-358,360-363,365-415
+caas-ui/src/pages/LiveRulesPage.tsx
+  h_b1da08519317bf 25,27,43,49-50,60-61,70,77-78,105-115,289-303,323,673-674
+caas-ui/src/pages/OverviewPage.tsx
+  h_b1da08519317bf 38,54,70,84,939,941-943,945-951,970-1000,1003-1035,1037-1038
+caas-ui/src/pages/ShadowPage.tsx
+  h_b1da08519317bf 19,21,27,37,47,58,63-64,77-87,408-422,453,704-705
+caas-ui/src/pages/SuggestionsPage.tsx
+  h_b1da08519317bf 16,24,35,40,59,70,74-75,111-122,322-336,342,681-682
+caas-ui/src/utils/proxyGrouping.ts
+  h_b1da08519317bf 1-142
+deploy/caas-proxy-httpbin.yaml
+  h_b1da08519317bf 1-33
+deploy/docker-compose.yml
+  h_b1da08519317bf 44,69-92,118-119
+deploy/observability/prometheus/prometheus.yml
+  h_b1da08519317bf 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ac3d0716660eeacde7be454abf2ae8e72074d659",
+  "prompts": {},
+  "humans": {
+    "h_b1da08519317bf": {
+      "author": "Yunus Demir <yunus.demir@deliveyhero.com>"
+    }
+  }
+}
