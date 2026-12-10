@@ -22,8 +22,9 @@ import {
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
-import type { CacheRule, RuleWithStats, ServiceRoute } from '../api/types';
+import type { CacheRule, EndpointProfile, ProxyInfo, RuleWithStats, ServiceRoute } from '../api/types';
 import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
+import { ProxyGroupSection } from '../components/ProxyGroupSection';
 import { RollbackModal } from '../components/RollbackModal';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
@@ -39,11 +40,14 @@ import {
   formatRelativeTime,
   formatTimeSaved,
 } from '../utils/format';
+import { buildProxyLookup, groupItemsByProxy } from '../utils/proxyGrouping';
 
 interface LiveRulesPageProps {
   rules: RuleWithStats[];
   rulesetVersion: number;
   services: ServiceRoute[];
+  endpoints: EndpointProfile[];
+  proxies: ProxyInfo[];
   loading: boolean;
   onRefresh: () => Promise<void>;
   onInspectEndpoint: (target: EndpointLookup) => void;
@@ -53,6 +57,8 @@ export function LiveRulesPage({
   rules,
   rulesetVersion,
   services,
+  endpoints,
+  proxies,
   loading,
   onRefresh,
   onInspectEndpoint,
@@ -61,11 +67,14 @@ export function LiveRulesPage({
   const { notify } = useToast();
   const [phaseFilter, setPhaseFilter] = useState<'active' | 'live' | 'paused'>('active');
   const [search, setSearch] = useState('');
+  const [collapsedProxies, setCollapsedProxies] = useState<Record<string, boolean>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
   const [rollbackRule, setRollbackRule] = useState<CacheRule | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyMap, setBusyMap] = useState<Record<string, string>>({});
+
+  const proxyLookup = useMemo(() => buildProxyLookup(proxies, endpoints), [proxies, endpoints]);
 
   const availableServices = useMemo(() => {
     const set = new Set<string>();
@@ -92,6 +101,17 @@ export function LiveRulesPage({
         return b.stats.hit_l1 + b.stats.hit_l2 - (a.stats.hit_l1 + a.stats.hit_l2);
       });
   }, [rules, phaseFilter, search]);
+
+  const ruleGroups = useMemo(
+    () =>
+      groupItemsByProxy(activeRules, proxyLookup, (item) => ({
+        serviceId: item.rule.service_id,
+        method: item.rule.method,
+        routeTemplate: item.rule.route_template || item.rule.path_pattern,
+        weight: item.stats.hit_l1 + item.stats.hit_l2 + item.stats.miss,
+      })),
+    [activeRules, proxyLookup],
+  );
 
   const liveCount = useMemo(() => rules.filter((r) => r.rule.phase === 'live').length, [rules]);
   const pausedCount = useMemo(() => rules.filter((r) => r.rule.phase === 'paused').length, [rules]);
@@ -266,8 +286,21 @@ export function LiveRulesPage({
           }
         />
       ) : (
-        <div className="space-y-4">
-          {activeRules.map((item) => {
+        <div className="space-y-5">
+          {ruleGroups.map((group) => (
+            <ProxyGroupSection
+              key={group.id}
+              groupId={group.id}
+              proxy={group.proxy}
+              services={group.services}
+              count={group.items.length}
+              collapsed={Boolean(collapsedProxies[group.id])}
+              onToggle={() =>
+                setCollapsedProxies((prev) => ({ ...prev, [group.id]: !prev[group.id] }))
+              }
+              variant="list"
+            >
+              {group.items.map((item) => {
             const { rule, stats } = item;
             const busy = busyMap[rule.rule_id];
             const canaryTotal = stats.canary_match + stats.canary_mismatch + stats.canary_error;
@@ -287,7 +320,7 @@ export function LiveRulesPage({
                   : 'text-emerald-600 dark:text-emerald-300';
 
             return (
-              <div key={rule.rule_id} className="card overflow-hidden">
+              <div key={`${group.id}:${rule.rule_id}`} className="card overflow-hidden">
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -637,6 +670,8 @@ export function LiveRulesPage({
               </div>
             );
           })}
+            </ProxyGroupSection>
+          ))}
         </div>
       )}
 

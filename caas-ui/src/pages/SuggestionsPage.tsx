@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
-import type { EndpointProfile, Suggestion, SuggestionStatus } from '../api/types';
+import type { EndpointProfile, ProxyInfo, Suggestion, SuggestionStatus } from '../api/types';
 import {
   AuthSafetyBadge,
   ConfidenceBadge,
@@ -21,6 +21,7 @@ import {
   ServiceBadge,
   SuggestionStatusBadge,
 } from '../components/Badges';
+import { ProxyGroupSection } from '../components/ProxyGroupSection';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
@@ -31,10 +32,12 @@ import {
   formatRatePct,
   formatRelativeTime,
 } from '../utils/format';
+import { buildProxyLookup, groupItemsByProxy } from '../utils/proxyGrouping';
 
 interface SuggestionsPageProps {
   suggestions: Suggestion[];
   endpoints: EndpointProfile[];
+  proxies: ProxyInfo[];
   loading: boolean;
   onRefresh: () => Promise<void>;
   onNavigateToShadow: () => void;
@@ -53,6 +56,7 @@ interface InlineDraft {
 export function SuggestionsPage({
   suggestions,
   endpoints,
+  proxies,
   loading,
   onRefresh,
   onNavigateToShadow,
@@ -63,8 +67,11 @@ export function SuggestionsPage({
   const [statusFilter, setStatusFilter] = useState<SuggestionStatus | 'all'>('pending');
   const [serviceFilter, setServiceFilter] = useState<string>('');
   const [search, setSearch] = useState('');
+  const [collapsedProxies, setCollapsedProxies] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, InlineDraft>>({});
   const [busyMap, setBusyMap] = useState<Record<string, string>>({});
+
+  const proxyLookup = useMemo(() => buildProxyLookup(proxies, endpoints), [proxies, endpoints]);
 
   const endpointById = useMemo(() => {
     const map = new Map<string, EndpointProfile>();
@@ -100,6 +107,18 @@ export function SuggestionsPage({
       return true;
     });
   }, [suggestions, statusFilter, serviceFilter, search]);
+
+  const suggestionGroups = useMemo(
+    () =>
+      groupItemsByProxy(filtered, proxyLookup, (s) => ({
+        serviceId: s.service_id,
+        endpointId: s.endpoint_id,
+        method: s.method,
+        routeTemplate: s.route_template,
+        weight: s.confidence_score,
+      })),
+    [filtered, proxyLookup],
+  );
 
   const getDraft = (s: Suggestion): InlineDraft => {
     return (
@@ -300,14 +319,27 @@ export function SuggestionsPage({
           icon={Sparkles}
         />
       ) : (
-        <div className="space-y-4">
-          {filtered.map((s, idx) => {
+        <div className="space-y-5">
+          {suggestionGroups.map((group) => (
+            <ProxyGroupSection
+              key={group.id}
+              groupId={group.id}
+              proxy={group.proxy}
+              services={group.services}
+              count={group.items.length}
+              collapsed={Boolean(collapsedProxies[group.id])}
+              onToggle={() =>
+                setCollapsedProxies((prev) => ({ ...prev, [group.id]: !prev[group.id] }))
+              }
+              variant="list"
+            >
+              {group.items.map((s, idx) => {
             const ep = endpointById.get(s.endpoint_id);
             const draft = getDraft(s);
             const busy = busyMap[s.id];
 
             return (
-              <div key={s.id} className="card overflow-hidden transition hover:border-slate-300 dark:hover:border-slate-700/90">
+              <div key={`${group.id}:${s.id}`} className="card overflow-hidden transition hover:border-slate-300 dark:hover:border-slate-700/90">
                 {/* Top Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/80 dark:bg-surface-850/60">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -646,6 +678,8 @@ export function SuggestionsPage({
               </div>
             );
           })}
+            </ProxyGroupSection>
+          ))}
         </div>
       )}
     </div>

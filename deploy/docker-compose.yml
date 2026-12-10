@@ -41,6 +41,7 @@ services:
     restart: unless-stopped
 
   caas-proxy:
+    image: caas-proxy:local
     build:
       context: ..
       dockerfile: caas-proxy/Dockerfile
@@ -55,6 +56,30 @@ services:
     depends_on:
       demo-upstream:
         condition: service_healthy
+      caas-cp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  caas-proxy-httpbin:
+    image: caas-proxy:local
+    pull_policy: never
+    command: ["-config", "/etc/caas/caas-proxy.yaml"]
+    ports:
+      - "8081:8080"
+      - "9093:9090"
+    environment:
+      CAAS_AUTH_SALT: "${CAAS_AUTH_SALT:-caas-demo-salt-change-in-prod}"
+    volumes:
+      - ./caas-proxy-httpbin.yaml:/etc/caas/caas-proxy.yaml:ro
+    depends_on:
+      httpbin:
+        condition: service_started
       caas-cp:
         condition: service_healthy
     healthcheck:
@@ -89,6 +114,8 @@ services:
       - "--web.enable-lifecycle"
     depends_on:
       caas-proxy:
+        condition: service_healthy
+      caas-proxy-httpbin:
         condition: service_healthy
       caas-cp:
         condition: service_healthy

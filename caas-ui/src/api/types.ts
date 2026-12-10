@@ -120,6 +120,7 @@ export interface EndpointProfile {
   sample_paths?: string[];
   detected_vary_headers?: string[];
   has_request_body?: boolean;
+  proxy_ids?: string[];
   block_reason?: string;
   hidden?: boolean;
 }

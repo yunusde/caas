@@ -225,6 +225,7 @@ type EndpointProfile struct {
 	SamplePaths            []string  `json:"sample_paths,omitempty"`
 	DetectedVaryHeaders    []string  `json:"detected_vary_headers,omitempty"`
 	HasRequestBody         bool      `json:"has_request_body,omitempty"`
+	ProxyIDs               []string  `json:"proxy_ids,omitempty"`
 	BlockReason            string    `json:"block_reason,omitempty"`
 	Hidden                 bool      `json:"hidden,omitempty"`
 }

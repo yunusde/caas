@@ -57,6 +57,7 @@ up-docker: ## Build and start lightweight Docker stack
 	@echo "CaaS (Docker) is running:"
 	@echo "  Dashboard:     http://localhost:3001"
 	@echo "  Proxy:         http://localhost:8080  (admin: http://localhost:9090)"
+	@echo "  Proxy HTTPBin: http://localhost:8081  (admin: http://localhost:9093)"
 	@echo "  Control Plane: http://localhost:8085"
 	@echo "  Demo Upstream: http://localhost:3000"
 	@echo "  HTTPBin:       http://localhost:3003  (in-network: http://httpbin:80)"

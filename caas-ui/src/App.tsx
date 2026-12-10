@@ -1044,6 +1044,7 @@ function DashboardShell() {
               overview={overview}
               rules={rules}
               endpoints={endpoints}
+              proxies={proxies}
               breakerEvents={breakerEvents}
               trendHistory={trendHistory}
               loading={loading}
@@ -1073,6 +1074,7 @@ function DashboardShell() {
             <SuggestionsPage
               suggestions={suggestions}
               endpoints={endpoints}
+              proxies={proxies}
               loading={loading}
               onRefresh={refresh}
               onNavigateToShadow={() => setActiveTab('shadow')}
@@ -1084,6 +1086,7 @@ function DashboardShell() {
             <ShadowPage
               rules={rules}
               endpoints={endpoints}
+              proxies={proxies}
               loading={loading}
               onRefresh={refresh}
               onNavigateToSuggestions={() => setActiveTab('suggestions')}
@@ -1096,6 +1099,8 @@ function DashboardShell() {
               rules={rules}
               rulesetVersion={rulesetVersion}
               services={services}
+              endpoints={endpoints}
+              proxies={proxies}
               loading={loading}
               onRefresh={refresh}
               onInspectEndpoint={handleInspectEndpoint}
@@ -1105,6 +1110,7 @@ function DashboardShell() {
           {activeTab === 'endpoints' && (
             <EndpointsPage
               endpoints={endpoints}
+              proxies={proxies}
               loading={loading}
               onRefresh={refresh}
               onInspectEndpoint={handleInspectEndpoint}

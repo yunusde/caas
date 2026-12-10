@@ -6,7 +6,7 @@ scrape_configs:
   - job_name: "caas-proxy"
     metrics_path: "/metrics"
     static_configs:
-      - targets: ["caas-proxy:9090"]
+      - targets: ["caas-proxy:9090", "caas-proxy-httpbin:9090"]
         labels:
           component: "data-plane"
 

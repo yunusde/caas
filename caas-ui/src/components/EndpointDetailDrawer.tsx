@@ -544,7 +544,7 @@ export function EndpointDetailDrawer({
                           <span className="font-semibold text-rose-900 dark:text-rose-200">
                             {t('drawer.blockedFromShared')}
                           </span>
-                          <BlockReasonBadge reason={ep.block_reason} />
+                          <BlockReasonBadge reason={ep.block_reason} full />
                         </div>
                       )}
                       {ep.auth_safety_note && (

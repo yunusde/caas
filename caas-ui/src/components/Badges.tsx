@@ -168,14 +168,22 @@ export function SuggestionStatusBadge({ status }: { status: SuggestionStatus | s
   }
 }
 
-export function BlockReasonBadge({ reason }: { reason: string }) {
+export function BlockReasonBadge({
+  reason,
+  full = false,
+}: {
+  reason: string;
+  full?: boolean;
+}) {
   return (
     <span
       title={reason}
-      className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300"
+      className={`inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 ${
+        full ? 'max-w-full whitespace-normal break-words' : 'max-w-[240px] truncate'
+      }`}
     >
       <Ban className="h-3 w-3 shrink-0" />
-      <span className="truncate">{reason}</span>
+      <span className={full ? 'whitespace-normal break-words' : 'truncate'}>{reason}</span>
     </span>
   );
 }

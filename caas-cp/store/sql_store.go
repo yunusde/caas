@@ -230,6 +230,7 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			sample_paths_json TEXT NOT NULL DEFAULT '[]',
 			detected_vary_headers_json TEXT NOT NULL DEFAULT '[]',
 			has_request_body BOOLEAN NOT NULL DEFAULT FALSE,
+			proxy_ids_json TEXT NOT NULL DEFAULT '[]',
 			block_reason TEXT NOT NULL DEFAULT '',
 			hidden BOOLEAN NOT NULL DEFAULT FALSE
 		)`,
@@ -377,6 +378,7 @@ func (s *SQLStore) migrateEndpointColumns(ctx context.Context) error {
 		{"proxy_overhead_p95_ms", "DOUBLE PRECISION NOT NULL DEFAULT 0"},
 		{"detected_vary_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"has_request_body", "BOOLEAN NOT NULL DEFAULT FALSE"},
+		{"proxy_ids_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"hidden", "BOOLEAN NOT NULL DEFAULT FALSE"},
 	}
 	for _, m := range migrations {
@@ -997,6 +999,10 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 	if err != nil {
 		return err
 	}
+	proxyIDsJSON, err := json.Marshal(nonNilStrings(ep.ProxyIDs))
+	if err != nil {
+		return err
+	}
 
 	q := s.rebind(`
 		INSERT INTO endpoints (
@@ -1005,8 +1011,8 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 			latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 			error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-			detected_vary_headers_json, has_request_body, block_reason
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			total_requests = excluded.total_requests,
 			distinct_keys = excluded.distinct_keys,
@@ -1030,6 +1036,7 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			sample_paths_json = excluded.sample_paths_json,
 			detected_vary_headers_json = excluded.detected_vary_headers_json,
 			has_request_body = excluded.has_request_body,
+			proxy_ids_json = excluded.proxy_ids_json,
 			block_reason = excluded.block_reason
 	`)
 	_, err = s.db.ExecContext(ctx, q,
@@ -1039,7 +1046,7 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 		ep.LatencyP50MS, ep.LatencyP95MS, ep.ProxyOverheadP50MS, ep.ProxyOverheadP95MS,
 		ep.RequestsPerMinute, ep.CacheableStatusRatio,
 		ep.ErrorRate, ep.AvgResponseBytes, formatTime(ep.FirstSeen), formatTime(ep.LastSeen),
-		string(samplePathsJSON), string(varyHeadersJSON), ep.HasRequestBody, ep.BlockReason,
+		string(samplePathsJSON), string(varyHeadersJSON), ep.HasRequestBody, string(proxyIDsJSON), ep.BlockReason,
 	)
 	return err
 }
@@ -1054,7 +1061,7 @@ func (s *SQLStore) GetEndpoint(ctx context.Context, id string) (*schemas.Endpoin
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, block_reason, hidden
+		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints WHERE id = ?
 	`)
 	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
@@ -1088,7 +1095,7 @@ func (s *SQLStore) ListEndpoints(ctx context.Context, serviceID, authSafety stri
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, block_reason, hidden
+		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints
 	`
 	if len(conds) > 0 {
@@ -1132,7 +1139,7 @@ func (s *SQLStore) SetEndpointHidden(ctx context.Context, id string, hidden bool
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, block_reason, hidden
+		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints WHERE id = ?
 	`)
 	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
@@ -1147,7 +1154,7 @@ func (s *SQLStore) SetEndpointHidden(ctx context.Context, id string, hidden bool
 
 func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 	var ep schemas.EndpointProfile
-	var firstSeen, lastSeen, samplePathsJSON, varyHeadersJSON string
+	var firstSeen, lastSeen, samplePathsJSON, varyHeadersJSON, proxyIDsJSON string
 	err := sc.Scan(
 		&ep.ID, &ep.ServiceID, &ep.Method, &ep.RouteTemplate, &ep.TotalRequests, &ep.DistinctKeys,
 		&ep.DistinctAuthIdentities, &ep.AuthSafety, &ep.AuthSafetyNote, &ep.HashChangesObserved,
@@ -1155,7 +1162,7 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 		&ep.LatencyP50MS, &ep.LatencyP95MS, &ep.ProxyOverheadP50MS, &ep.ProxyOverheadP95MS,
 		&ep.RequestsPerMinute, &ep.CacheableStatusRatio,
 		&ep.ErrorRate, &ep.AvgResponseBytes, &firstSeen, &lastSeen, &samplePathsJSON,
-		&varyHeadersJSON, &ep.HasRequestBody, &ep.BlockReason, &ep.Hidden,
+		&varyHeadersJSON, &ep.HasRequestBody, &proxyIDsJSON, &ep.BlockReason, &ep.Hidden,
 	)
 	if err != nil {
 		return ep, err
@@ -1167,6 +1174,9 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 	}
 	if varyHeadersJSON != "" && varyHeadersJSON != "[]" {
 		_ = json.Unmarshal([]byte(varyHeadersJSON), &ep.DetectedVaryHeaders)
+	}
+	if proxyIDsJSON != "" && proxyIDsJSON != "[]" {
+		_ = json.Unmarshal([]byte(proxyIDsJSON), &ep.ProxyIDs)
 	}
 	return ep, nil
 }

@@ -718,6 +718,10 @@ export const tr: TranslationMessages = {
   'endpoints.block.noCache': 'Açık no-cache / Set-Cookie',
   'endpoints.cacheEligible': 'Önbelleğe uygun',
   'endpoints.promoteTarget': 'Canlı hedefi: ≥{count} örnek',
+  'endpoints.group.unassigned': 'Atanmamış Proxy',
+  'endpoints.group.endpointCount': '{count} uç nokta',
+  'endpoints.group.online': 'Çevrimiçi',
+  'endpoints.group.offline': 'Çevrimdışı',
 
   // Proxies Page
   'proxies.loading': 'Bağlı proxy’ler yükleniyor...',

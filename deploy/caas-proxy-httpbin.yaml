@@ -1,0 +1,33 @@
+proxy_id: "proxy-httpbin-1"
+listen_addr: ":8080"
+admin_addr: ":9090"
+
+default_service_id: "httpbin"
+default_upstream: "http://httpbin:80"
+
+control_plane:
+  url: "http://caas-cp:8085"
+  sync_mode: "sse"
+  poll_interval: "5s"
+  rules_backup_path: "/tmp/caas-rules-backup.json"
+
+events:
+  transport: "http"
+  batch_size: 200
+  flush_interval: "500ms"
+  buffer_size: 10000
+
+privacy:
+  auth_salt: "${CAAS_AUTH_SALT}"
+  sensitive_fields:
+    - "$.password"
+    - "$.card.cvv"
+    - "$.token"
+
+cache:
+  l1_max_size_mb: 256
+  max_body_size_kb: 5120
+
+exclusions:
+  - method: "*"
+    path_pattern: "/auth/*"

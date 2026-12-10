@@ -35,7 +35,7 @@ import {
 } from 'recharts';
 import type { EndpointLookup } from '../App';
 import { api, DEFAULT_CACHE_BENEFITS } from '../api/client';
-import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, RuleWithStats } from '../api/types';
+import type { CircuitBreakerEvent, EndpointProfile, OverviewStats, ProxyInfo, RuleWithStats } from '../api/types';
 import { AuthSafetyBadge, MethodBadge, ServiceBadge } from '../components/Badges';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useI18n } from '../context/I18nContext';
@@ -51,6 +51,7 @@ import {
   formatRelativeTime,
   formatTimeSaved,
 } from '../utils/format';
+import { buildProxyLookup, groupItemsByProxy, UNASSIGNED_PROXY_ID } from '../utils/proxyGrouping';
 
 export type NavTab = 'overview' | 'flow' | 'suggestions' | 'shadow' | 'live' | 'endpoints' | 'proxies' | 'history';
 
@@ -66,6 +67,7 @@ interface OverviewPageProps {
   overview: OverviewStats | null;
   rules: RuleWithStats[];
   endpoints: EndpointProfile[];
+  proxies: ProxyInfo[];
   breakerEvents: CircuitBreakerEvent[];
   trendHistory: OverviewTrendPoint[];
   loading: boolean;
@@ -79,6 +81,7 @@ export function OverviewPage({
   overview,
   rules,
   endpoints,
+  proxies,
   breakerEvents,
   trendHistory,
   loading,
@@ -933,10 +936,19 @@ export function OverviewPage({
         )}
       </div>
 
-      {/* Top Observed Endpoints Quick-Inspect */}
+      {/* Top Observed Endpoints Quick-Inspect (Grouped by Proxy) */}
       {(() => {
-        const visibleEndpoints = endpoints.filter((ep) => !ep.hidden);
+        const visibleEndpoints = endpoints
+          .filter((ep) => !ep.hidden)
+          .sort((a, b) => b.total_requests - a.total_requests);
         if (visibleEndpoints.length === 0) return null;
+        const proxyLookup = buildProxyLookup(proxies, visibleEndpoints);
+        const endpointGroups = groupItemsByProxy(visibleEndpoints, proxyLookup, (ep) => ({
+          serviceId: ep.service_id,
+          proxyIds: ep.proxy_ids,
+          endpointId: ep.id,
+          weight: ep.total_requests,
+        }));
         return (
         <div className="card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-surface-850/70 px-5 py-3.5 dark:border-slate-800/90 dark:bg-surface-850/60">
@@ -955,40 +967,75 @@ export function OverviewPage({
             </button>
           </div>
           <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
-            {[...visibleEndpoints]
-              .sort((a, b) => b.total_requests - a.total_requests)
-              .slice(0, 6)
-              .map((ep) => (
-                <div
-                  key={ep.id}
-                  onClick={() => onInspectEndpoint({ endpointId: ep.id })}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <MethodBadge method={ep.method} />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onInspectEndpoint({ endpointId: ep.id });
-                      }}
-                      className="truncate font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
-                    >
-                      {ep.route_template}
-                    </button>
-                    <ServiceBadge serviceId={ep.service_id} />
-                    <AuthSafetyBadge safety={ep.auth_safety} note={ep.auth_safety_note} compact />
-                  </div>
-                  <div className="flex items-center gap-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                    <span>{t('overview.endpoints.reqs', { count: formatNumber(ep.total_requests) })}</span>
-                    <span className="hidden sm:inline">p50 {formatDuration(ep.stability_p50_seconds)}</span>
-                    <span className="hidden md:inline">{formatLatency(ep.latency_p95_ms)} p95</span>
-                    <span className="font-sans font-medium text-sky-600 dark:text-sky-400">
-                      {t('overview.endpoints.details')}
+            {endpointGroups.map((group) => {
+              const isUnassigned = group.id === UNASSIGNED_PROXY_ID;
+              const isOnline = group.proxy?.status === 'online';
+              return (
+                <div key={group.id}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 px-5 py-2 dark:bg-surface-850/90">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Server className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      <span className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                        {isUnassigned ? t('endpoints.group.unassigned') : group.id}
+                      </span>
+                      {!isUnassigned && group.proxy && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            isOnline
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                          {isOnline ? t('endpoints.group.online') : t('endpoints.group.offline')}
+                        </span>
+                      )}
+                      {group.proxy?.default_upstream && (
+                        <span className="hidden font-mono text-[10px] text-slate-500 sm:inline dark:text-slate-400">
+                          → {group.proxy.default_upstream}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                      {t('endpoints.group.endpointCount', { count: group.items.length })}
                     </span>
                   </div>
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
+                    {group.items.slice(0, 5).map((ep) => (
+                      <div
+                        key={`${group.id}:${ep.id}`}
+                        onClick={() => onInspectEndpoint({ endpointId: ep.id })}
+                        className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <MethodBadge method={ep.method} />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onInspectEndpoint({ endpointId: ep.id });
+                            }}
+                            className="truncate font-mono text-xs font-semibold text-slate-900 underline-offset-2 transition hover:text-sky-600 hover:underline dark:text-slate-100 dark:hover:text-sky-300"
+                          >
+                            {ep.route_template}
+                          </button>
+                          <ServiceBadge serviceId={ep.service_id} />
+                          <AuthSafetyBadge safety={ep.auth_safety} note={ep.auth_safety_note} compact />
+                        </div>
+                        <div className="flex items-center gap-4 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                          <span>{t('overview.endpoints.reqs', { count: formatNumber(ep.total_requests) })}</span>
+                          <span className="hidden sm:inline">p50 {formatDuration(ep.stability_p50_seconds)}</span>
+                          <span className="hidden md:inline">{formatLatency(ep.latency_p95_ms)} p95</span>
+                          <span className="font-sans font-medium text-sky-600 dark:text-sky-400">
+                            {t('overview.endpoints.details')}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              ))}
+              );
+            })}
           </div>
         </div>
         );

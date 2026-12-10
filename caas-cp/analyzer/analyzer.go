@@ -110,6 +110,7 @@ type endpointState struct {
 	totalResponseBytes   int64
 	hashChangesObserved  int64
 	statusCounts         map[int]int64
+	proxyIDsSet          map[string]struct{}
 
 	latencies       []int64
 	proxyOverheads  []float64
@@ -453,8 +454,9 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			routeTemplate:  routeTemplate,
 			firstSeen:      ts,
 			lastSeen:       ts,
-			statusCounts:   make(map[int]int64),
-			samplePathsSet: make(map[string]struct{}),
+			statusCounts:           make(map[int]int64),
+			proxyIDsSet:            make(map[string]struct{}),
+			samplePathsSet:         make(map[string]struct{}),
 			concreteKeys:           make(map[string]*keyStabilityState),
 			distinctAuth:           make(map[string]struct{}),
 			explicitVaryHeaders:    make(map[string]string),
@@ -468,6 +470,9 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 
 	if ts.Before(ep.firstSeen) {
 		ep.firstSeen = ts
+	}
+	if pid := strings.TrimSpace(ev.ProxyID); pid != "" {
+		ep.proxyIDsSet[pid] = struct{}{}
 	}
 	if ts.After(ep.lastSeen) {
 		ep.lastSeen = ts
@@ -640,6 +645,11 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 	copy(samplePaths, ep.samplePaths)
 	detectedVary := make([]string, len(ep.detectedVaryHeaders))
 	copy(detectedVary, ep.detectedVaryHeaders)
+	proxyIDs := make([]string, 0, len(ep.proxyIDsSet))
+	for pid := range ep.proxyIDsSet {
+		proxyIDs = append(proxyIDs, pid)
+	}
+	sort.Strings(proxyIDs)
 
 	profile := schemas.EndpointProfile{
 		ID:                     ep.id,
@@ -668,6 +678,7 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		SamplePaths:            samplePaths,
 		DetectedVaryHeaders:    detectedVary,
 		HasRequestBody:         ep.hasRequestBody,
+		ProxyIDs:               proxyIDs,
 		BlockReason:            authBlockReason,
 	}
 

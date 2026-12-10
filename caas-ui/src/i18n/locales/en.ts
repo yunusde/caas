@@ -714,6 +714,10 @@ export const en = {
   'endpoints.block.noCache': 'Explicit no-cache / Set-Cookie',
   'endpoints.cacheEligible': 'Cache-eligible',
   'endpoints.promoteTarget': 'Promote target: ≥{count} samples',
+  'endpoints.group.unassigned': 'Unassigned Proxy',
+  'endpoints.group.endpointCount': '{count} endpoints',
+  'endpoints.group.online': 'Online',
+  'endpoints.group.offline': 'Offline',
 
   // Proxies Page
   'proxies.loading': 'Loading connected proxies...',

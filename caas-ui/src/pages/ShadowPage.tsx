@@ -16,13 +16,15 @@ import {
 } from 'lucide-react';
 import type { EndpointLookup } from '../App';
 import { api } from '../api/client';
-import type { CacheRule, EndpointProfile, RuleWithStats } from '../api/types';
+import type { CacheRule, EndpointProfile, ProxyInfo, RuleWithStats } from '../api/types';
 import { MethodBadge, PhaseBadge, ServiceBadge } from '../components/Badges';
+import { ProxyGroupSection } from '../components/ProxyGroupSection';
 import { RuleEditorModal } from '../components/RuleEditorModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import { describeStatusReason, formatDuration, formatNumber, formatRatePct, formatRelativeTime } from '../utils/format';
+import { buildProxyLookup, groupItemsByProxy } from '../utils/proxyGrouping';
 import {
   DEFAULT_SHADOW_READINESS_CONFIG,
   evaluateShadowReadiness,
@@ -32,6 +34,7 @@ import {
 interface ShadowPageProps {
   rules: RuleWithStats[];
   endpoints?: EndpointProfile[];
+  proxies: ProxyInfo[];
   loading: boolean;
   onRefresh: () => Promise<void>;
   onNavigateToSuggestions: () => void;
@@ -41,6 +44,7 @@ interface ShadowPageProps {
 export function ShadowPage({
   rules,
   endpoints = [],
+  proxies,
   loading,
   onRefresh,
   onNavigateToSuggestions,
@@ -51,9 +55,12 @@ export function ShadowPage({
   const [editingRule, setEditingRule] = useState<CacheRule | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showReadinessConfig, setShowReadinessConfig] = useState(false);
+  const [collapsedProxies, setCollapsedProxies] = useState<Record<string, boolean>>({});
   const { config: readinessConfig, updateConfig: updateReadinessConfig, resetConfig: resetReadinessConfig } =
     useShadowReadinessConfig();
   const [busyMap, setBusyMap] = useState<Record<string, string>>({});
+
+  const proxyLookup = useMemo(() => buildProxyLookup(proxies, endpoints), [proxies, endpoints]);
 
   const shadowRules = useMemo(
     () =>
@@ -65,6 +72,17 @@ export function ShadowPage({
           return bTotal - aTotal;
         }),
     [rules],
+  );
+
+  const shadowGroups = useMemo(
+    () =>
+      groupItemsByProxy(shadowRules, proxyLookup, (item) => ({
+        serviceId: item.rule.service_id,
+        method: item.rule.method,
+        routeTemplate: item.rule.route_template || item.rule.path_pattern,
+        weight: item.stats.shadow_match + item.stats.shadow_mismatch,
+      })),
+    [shadowRules, proxyLookup],
   );
 
   const endpointRpmByKey = useMemo(() => {
@@ -387,8 +405,21 @@ export function ShadowPage({
           }
         />
       ) : (
-        <div className="space-y-4">
-          {shadowRules.map((item) => {
+        <div className="space-y-5">
+          {shadowGroups.map((group) => (
+            <ProxyGroupSection
+              key={group.id}
+              groupId={group.id}
+              proxy={group.proxy}
+              services={group.services}
+              count={group.items.length}
+              collapsed={Boolean(collapsedProxies[group.id])}
+              onToggle={() =>
+                setCollapsedProxies((prev) => ({ ...prev, [group.id]: !prev[group.id] }))
+              }
+              variant="list"
+            >
+              {group.items.map((item) => {
             const { rule, stats } = item;
             const readiness = evaluateShadowReadiness(rule, stats, {
               requestsPerMinute: getEndpointRpm(rule),
@@ -419,7 +450,7 @@ export function ShadowPage({
 
             return (
               <div
-                key={rule.rule_id}
+                key={`${group.id}:${rule.rule_id}`}
                 className={`card overflow-hidden ${
                   isDemoted ? 'border-amber-300 dark:border-amber-500/45' : ''
                 }`}
@@ -670,6 +701,8 @@ export function ShadowPage({
               </div>
             );
           })}
+            </ProxyGroupSection>
+          ))}
         </div>
       )}
 
