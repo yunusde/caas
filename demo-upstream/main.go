@@ -92,6 +92,7 @@ func NewServer(cfg ServerConfig) *Server {
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /catalog/config", s.handleCatalogConfig)
+	s.mux.HandleFunc("GET /catalog/dated", s.handleCatalogDated)
 	s.mux.HandleFunc("GET /catalog/rates", s.handleCatalogRates)
 	s.mux.HandleFunc("GET /catalog/products/{id}", s.handleCatalogProduct)
 	s.mux.HandleFunc("GET /catalog/featured", s.handleCatalogFeatured)
@@ -154,6 +155,31 @@ func (s *Server) handleCatalogConfig(w http.ResponseWriter, r *http.Request) {
 			"instant_checkout": true,
 			"multi_currency":   true,
 			"bulk_discounts":   true,
+		},
+	})
+}
+
+// Archetype 1b: 30s static payload with a per-second Date response header (~90ms latency).
+// Designed to test ignored response headers: before ignoring Date, response hashes change
+// every second; after ignoring Date, the endpoint stabilizes on its 30s payload window.
+func (s *Server) handleCatalogDated(w http.ResponseWriter, r *http.Request) {
+	if !s.simulateLatency(r.Context(), 90*time.Millisecond) {
+		return
+	}
+
+	now := s.now().UTC()
+	bucket := now.Unix() / 30
+	w.Header().Set("Date", now.Format(http.TimeFormat))
+	w.Header().Set("X-Service-Tier", "standard")
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":           "static_30s",
+		"window_seconds": 30,
+		"window_id":      bucket,
+		"window_start":   time.Unix(bucket*30, 0).UTC().Format(time.RFC3339),
+		"items": []map[string]any{
+			{"sku": "CAAS-30S-1", "name": "Edge Gateway", "price_usd": 49.0},
+			{"sku": "CAAS-30S-2", "name": "Turbo Cache", "price_usd": 79.0},
 		},
 	})
 }

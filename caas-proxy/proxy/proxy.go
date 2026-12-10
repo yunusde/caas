@@ -3,8 +3,6 @@ package proxy
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -36,9 +34,10 @@ type Options struct {
 	Matcher         *rules.Matcher
 	Dispatcher      *events.Dispatcher
 	Tracker         *telemetry.Tracker
-	AuthSalt        string
-	SensitiveFields []string
-	MaxBodyBytes    int
+	AuthSalt               string
+	SensitiveFields        []string
+	IgnoredResponseHeaders []string
+	MaxBodyBytes           int
 	HTTPClient      *http.Client
 	RandFloat64     func() float64  // injectable for deterministic canary tests
 	NowFn           func() time.Time // injectable for deterministic TTL / refresh tests
@@ -58,9 +57,11 @@ type Proxy struct {
 	client           *http.Client
 	randFloat64      func() float64
 	nowFn            func() time.Time
-	sfGroup          singleflight.Group
-	ongoingRefreshes sync.Map
-	cachingDisabled  atomic.Bool
+	sfGroup                singleflight.Group
+	ongoingRefreshes       sync.Map
+	cachingDisabled        atomic.Bool
+	ignoredMu              sync.RWMutex
+	ignoredResponseHeaders []string
 }
 
 // SetCachingDisabled toggles proxy-wide caching bypass (pass-through mode) controlled by caas-cp.
@@ -71,6 +72,37 @@ func (p *Proxy) SetCachingDisabled(disabled bool) {
 // IsCachingDisabled reports whether caching is currently bypassed on this proxy instance.
 func (p *Proxy) IsCachingDisabled() bool {
 	return p.cachingDisabled.Load()
+}
+
+// SetIgnoredResponseHeaders updates the proxy-level list of response headers ignored during response hashing.
+func (p *Proxy) SetIgnoredResponseHeaders(headers []string) {
+	normalized := keys.NormalizeHeaderList(headers)
+	p.ignoredMu.Lock()
+	p.ignoredResponseHeaders = normalized
+	p.ignoredMu.Unlock()
+}
+
+// IgnoredResponseHeaders returns a copy of the proxy-level ignored response headers.
+func (p *Proxy) IgnoredResponseHeaders() []string {
+	p.ignoredMu.RLock()
+	defer p.ignoredMu.RUnlock()
+	if len(p.ignoredResponseHeaders) == 0 {
+		return nil
+	}
+	return append([]string(nil), p.ignoredResponseHeaders...)
+}
+
+func (p *Proxy) effectiveIgnoredResponseHeaders(serviceID, method, path string, rule *schemas.CacheRule) []string {
+	proxyHeaders := p.IgnoredResponseHeaders()
+	var epHeaders []string
+	if p.matcher != nil {
+		epHeaders = p.matcher.MatchEndpointIgnoredHeaders(serviceID, method, path)
+	}
+	var ruleHeaders []string
+	if rule != nil {
+		ruleHeaders = rule.IgnoredResponseHeaders
+	}
+	return keys.MergeHeaderLists(proxyHeaders, epHeaders, ruleHeaders)
 }
 
 func NewProxy(opts Options) *Proxy {
@@ -101,18 +133,19 @@ func NewProxy(opts Options) *Proxy {
 		nf = time.Now
 	}
 	return &Proxy{
-		proxyID:         opts.ProxyID,
-		router:          opts.Router,
-		cache:           opts.Cache,
-		matcher:         opts.Matcher,
-		dispatcher:      opts.Dispatcher,
-		tracker:         opts.Tracker,
-		authSalt:        opts.AuthSalt,
-		sensitiveFields: opts.SensitiveFields,
-		maxBodyBytes:    maxBody,
-		client:          cli,
-		randFloat64:     rf,
-		nowFn:           nf,
+		proxyID:                opts.ProxyID,
+		router:                 opts.Router,
+		cache:                  opts.Cache,
+		matcher:                opts.Matcher,
+		dispatcher:             opts.Dispatcher,
+		tracker:                opts.Tracker,
+		authSalt:               opts.AuthSalt,
+		sensitiveFields:        opts.SensitiveFields,
+		ignoredResponseHeaders: keys.NormalizeHeaderList(opts.IgnoredResponseHeaders),
+		maxBodyBytes:           maxBody,
+		client:                 cli,
+		randFloat64:            rf,
+		nowFn:                  nf,
 	}
 }
 
@@ -120,7 +153,8 @@ type upstreamResult struct {
 	status       int
 	headers      http.Header
 	body         []byte
-	bodyHash     string
+	bodyHash     string // effective response hash (body + non-ignored headers)
+	rawBodyHash  string // pure response body SHA-256 hash
 	hasSetCookie bool
 	cacheControl string
 	vary         string
@@ -216,7 +250,8 @@ func (p *Proxy) handlePassthrough(
 	traceID, phase, result, routeLabel string,
 	start time.Time,
 ) {
-	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "")
+	ignoredHeaders := p.effectiveIgnoredResponseHeaders(target.ServiceID, r.Method, target.ForwardPath, nil)
+	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "", ignoredHeaders)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("upstream error: %v", err), http.StatusBadGateway)
 		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, phase, "error", start, 0)
@@ -244,7 +279,8 @@ func (p *Proxy) handleShadow(
 ) {
 	cached, _, state := p.cache.Get(r.Context(), cacheKey)
 
-	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "")
+	ignoredHeaders := p.effectiveIgnoredResponseHeaders(target.ServiceID, r.Method, target.ForwardPath, &rule)
+	upRes, err := p.callUpstream(r.Context(), r, target, reqBody, "", ignoredHeaders)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("upstream error: %v", err), http.StatusBadGateway)
 		p.recordRequestMetrics(target.ServiceID, r.Method, routeLabel, schemas.PhaseShadow, "error", start, 0)
@@ -339,7 +375,8 @@ func (p *Proxy) handleLive(
 		upCtx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
-		upRes, err := p.callUpstream(upCtx, rCopy, target, bodyCopy, "")
+		ignoredHeaders := p.effectiveIgnoredResponseHeaders(target.ServiceID, rCopy.Method, target.ForwardPath, &rule)
+		upRes, err := p.callUpstream(upCtx, rCopy, target, bodyCopy, "", ignoredHeaders)
 		if err != nil {
 			return nil, err
 		}
@@ -410,7 +447,8 @@ func (p *Proxy) runBackgroundRefresh(
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	upRes, err := p.callUpstream(ctx, req, target, reqBody, schemas.InternalHeaderRefresh)
+	ignoredHeaders := p.effectiveIgnoredResponseHeaders(target.ServiceID, req.Method, target.ForwardPath, &rule)
+	upRes, err := p.callUpstream(ctx, req, target, reqBody, schemas.InternalHeaderRefresh, ignoredHeaders)
 	if err != nil {
 		log.Printf("[REFRESH] background refresh failed for %s: %v", routeLabel, err)
 		return
@@ -438,7 +476,8 @@ func (p *Proxy) runCanaryCheck(
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	upRes, err := p.callUpstream(ctx, req, target, reqBody, schemas.InternalHeaderCanary)
+	ignoredHeaders := p.effectiveIgnoredResponseHeaders(target.ServiceID, req.Method, target.ForwardPath, &rule)
+	upRes, err := p.callUpstream(ctx, req, target, reqBody, schemas.InternalHeaderCanary, ignoredHeaders)
 	if err != nil || upRes.status >= 500 {
 		metrics.CanaryComparisonsTotal.WithLabelValues(target.ServiceID, req.Method, routeLabel, "error").Inc()
 		if p.tracker != nil {
@@ -463,6 +502,7 @@ func (p *Proxy) callUpstream(
 	target router.ResolvedTarget,
 	reqBody []byte,
 	internalTag string,
+	ignoredResponseHeaders []string,
 ) (*upstreamResult, error) {
 	forwardPath := target.ForwardPath
 	if target.Target.Path != "" && target.Target.Path != "/" {
@@ -504,12 +544,14 @@ func (p *Proxy) callUpstream(
 	upDur := time.Since(start)
 	latencyMS := upDur.Milliseconds()
 
-	sum := sha256.Sum256(respBody)
+	rawBodyHash := keys.HashResponseBody(respBody)
+	respHash := keys.HashResponse(respBody, flattenHeaders(resp.Header), ignoredResponseHeaders)
 	return &upstreamResult{
 		status:       resp.StatusCode,
 		headers:      resp.Header.Clone(),
 		body:         respBody,
-		bodyHash:     hex.EncodeToString(sum[:]),
+		bodyHash:     respHash,
+		rawBodyHash:  rawBodyHash,
 		hasSetCookie: len(resp.Header.Values("Set-Cookie")) > 0,
 		cacheControl: strings.Join(resp.Header.Values("Cache-Control"), ", "),
 		vary:         strings.Join(resp.Header.Values("Vary"), ", "),
@@ -606,6 +648,8 @@ func (p *Proxy) emitEvent(
 		RequestBodyHash:  reqBodyHash,
 		ResponseStatus:   upRes.status,
 		ResponseHash:     upRes.bodyHash,
+		ResponseBodyHash: upRes.rawBodyHash,
+		ResponseHeaders:  privacy.SanitizeHeaders(upRes.headers),
 		ResponseSize:     len(upRes.body),
 		ResponseCacheCtl: upRes.cacheControl,
 		ResponseVary:     upRes.vary,

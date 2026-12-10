@@ -27,6 +27,7 @@ type ShadowSuggestionRequest struct {
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
 	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
 	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
+	IgnoredResponseHeaders  []string `json:"ignored_response_headers,omitempty"`
 }
 
 // CreateRuleRequest creates a cache rule directly via REST API.
@@ -38,6 +39,7 @@ type CreateRuleRequest struct {
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
 	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
 	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
+	IgnoredResponseHeaders  []string `json:"ignored_response_headers,omitempty"`
 	TTLSeconds              int      `json:"ttl_seconds"`
 	EnableBackgroundRefresh bool     `json:"enable_background_refresh"`
 	RefreshIntervalSeconds  int      `json:"refresh_interval_seconds,omitempty"`
@@ -58,6 +60,7 @@ type UpdateRuleRequest struct {
 	CacheKeyHeaders         []string `json:"cache_key_headers,omitempty"`
 	IncludeRequestBody      *bool    `json:"include_request_body,omitempty"`
 	CacheKeyBodyFields      []string `json:"cache_key_body_fields,omitempty"`
+	IgnoredResponseHeaders  []string `json:"ignored_response_headers,omitempty"`
 	StatusReason            *string  `json:"status_reason,omitempty"`
 }
 
@@ -154,18 +157,33 @@ type AuthDiagnostics struct {
 	AgreementRate        float64 `json:"agreement_rate"`
 }
 
+// ObservedResponseHeader summarizes an upstream response header observed on an endpoint
+// or proxy along with its change rate across requests.
+type ObservedResponseHeader struct {
+	Name                string  `json:"name"`
+	Observations        int64   `json:"observations"`
+	DistinctValues      int     `json:"distinct_values"`
+	SameBodyComparisons int64   `json:"same_body_comparisons"`
+	SameBodyChanges     int64   `json:"same_body_changes"`
+	ChangeRate          float64 `json:"change_rate"`
+	OverallChangeRate   float64 `json:"overall_change_rate"`
+	SampleValue         string  `json:"sample_value,omitempty"`
+	SuggestedIgnore     bool    `json:"suggested_ignore"`
+}
+
 // EndpointDetailResponse provides deep inspection data for a single endpoint profile.
 type EndpointDetailResponse struct {
-	Endpoint         EndpointProfile       `json:"endpoint"`
-	Suggestion       *Suggestion           `json:"suggestion,omitempty"`
-	Rule             *RuleWithStats        `json:"rule,omitempty"`
-	StabilitySamples []StabilitySample     `json:"stability_samples,omitempty"`
-	StatusCodeCounts map[string]int64      `json:"status_code_counts,omitempty"`
-	AuthDiagnostics  *AuthDiagnostics      `json:"auth_diagnostics,omitempty"`
-	TTLSimulations   []TTLSimulationPoint  `json:"ttl_simulations,omitempty"`
-	ConcreteKeys     []ConcreteKeySummary  `json:"concrete_keys,omitempty"`
-	RecentEvents     []ObservedEventSample `json:"recent_events,omitempty"`
-	BreakerEvents    []CircuitBreakerEvent `json:"breaker_events,omitempty"`
+	Endpoint                EndpointProfile          `json:"endpoint"`
+	Suggestion              *Suggestion              `json:"suggestion,omitempty"`
+	Rule                    *RuleWithStats           `json:"rule,omitempty"`
+	StabilitySamples        []StabilitySample        `json:"stability_samples,omitempty"`
+	StatusCodeCounts        map[string]int64         `json:"status_code_counts,omitempty"`
+	AuthDiagnostics         *AuthDiagnostics         `json:"auth_diagnostics,omitempty"`
+	TTLSimulations          []TTLSimulationPoint     `json:"ttl_simulations,omitempty"`
+	ConcreteKeys            []ConcreteKeySummary     `json:"concrete_keys,omitempty"`
+	RecentEvents            []ObservedEventSample    `json:"recent_events,omitempty"`
+	BreakerEvents           []CircuitBreakerEvent    `json:"breaker_events,omitempty"`
+	ObservedResponseHeaders []ObservedResponseHeader `json:"observed_response_headers,omitempty"`
 }
 
 // ListSuggestionsResponse wraps generated cache suggestions.
@@ -206,7 +224,8 @@ type ListProxiesResponse struct {
 
 // UpdateProxyRequest updates operator-controlled runtime settings for a single proxy instance.
 type UpdateProxyRequest struct {
-	CachingDisabled *bool `json:"caching_disabled,omitempty"`
+	CachingDisabled        *bool     `json:"caching_disabled,omitempty"`
+	IgnoredResponseHeaders *[]string `json:"ignored_response_headers,omitempty"`
 }
 
 // ProxyActionResponse confirms a management action triggered on a proxy instance.
@@ -218,7 +237,9 @@ type ProxyActionResponse struct {
 	RulesetVersion  int64  `json:"ruleset_version"`
 }
 
-// UpdateEndpointRequest updates operator-controlled visibility and proxy-only behavior for an endpoint.
+// UpdateEndpointRequest updates operator-controlled visibility, proxy-only behavior,
+// and per-endpoint ignored response headers.
 type UpdateEndpointRequest struct {
-	Hidden *bool `json:"hidden,omitempty"`
+	Hidden                 *bool     `json:"hidden,omitempty"`
+	IgnoredResponseHeaders *[]string `json:"ignored_response_headers,omitempty"`
 }

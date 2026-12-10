@@ -141,3 +141,47 @@ func TestGenerateConcreteKey(t *testing.T) {
 		t.Fatalf("unexpected concrete key with context: %q", ctxKey)
 	}
 }
+
+func TestHashResponseAndIgnoredHeaders(t *testing.T) {
+	body := []byte(`{"price":42}`)
+	h1 := map[string]string{
+		"Content-Type": "application/json",
+		"Date":         "Thu, 10 Dec 2026 10:00:01 GMT",
+		"X-Request-Id": "req-1",
+		"X-Version":    "v1",
+	}
+	h2 := map[string]string{
+		"Content-Type": "application/json",
+		"Date":         "Thu, 10 Dec 2026 10:00:02 GMT",
+		"X-Request-Id": "req-2",
+		"X-Version":    "v1",
+	}
+	h3 := map[string]string{
+		"Content-Type": "application/json",
+		"Date":         "Thu, 10 Dec 2026 10:00:02 GMT",
+		"X-Request-Id": "req-2",
+		"X-Version":    "v2",
+	}
+
+	// Without ignored headers, volatile headers change the response hash.
+	if HashResponse(body, h1, nil) == HashResponse(body, h2, nil) {
+		t.Fatalf("expected different response hashes when Date and X-Request-Id differ and are not ignored")
+	}
+
+	// With Date and X-Request-Id ignored (case-insensitive), h1 and h2 produce identical hashes.
+	ignored := []string{"date", "X-Request-ID"}
+	if HashResponse(body, h1, ignored) != HashResponse(body, h2, ignored) {
+		t.Fatalf("expected identical response hashes when only ignored headers differ")
+	}
+
+	// Non-ignored header change (X-Version) still changes the response hash.
+	if HashResponse(body, h1, ignored) == HashResponse(body, h3, ignored) {
+		t.Fatalf("expected different response hashes when non-ignored header X-Version differs")
+	}
+
+	// MergeHeaderLists deduplicates case-insensitively and sorts.
+	merged := MergeHeaderLists([]string{"Date", "X-Request-Id"}, []string{"date", "X-Trace-Id"})
+	if len(merged) != 3 {
+		t.Fatalf("expected 3 merged headers, got %v", merged)
+	}
+}

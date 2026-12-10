@@ -14,7 +14,7 @@ ROUNDS="${ROUNDS:-0}"         # 0 = run continuously until Ctrl+C
 SLEEP_SEC="${SLEEP_SEC:-0.15}"
 USE_CASES="${USE_CASES:-all}"
 
-ALL_USE_CASES=(config rates products featured featured-post search users ticker session)
+ALL_USE_CASES=(config dated rates products featured featured-post search users ticker session)
 
 FEATURED_CATEGORIES=(compute storage networking)
 FEATURED_REGIONS=(us-east eu-central)
@@ -33,6 +33,7 @@ list_use_cases() {
   cat <<EOF
 Available use cases:
   config         GET  /catalog/config          Static slow config (~120ms, public)
+  dated          GET  /catalog/dated           30s static payload + per-second Date header (~90ms, public)
   rates          GET  /catalog/rates           45s stable rates / Canary Drift target (~150ms, public)
   products       GET  /catalog/products/{id}   Parameterized catalog 1..50 (~140ms, public)
   featured       GET  /catalog/featured        Shared behind Auth across 4 users (~130ms, auth)
@@ -164,7 +165,7 @@ add_selected_case() {
     search)
       SCHEDULE+=("search" "search")
       ;;
-    config|users|ticker|session)
+    config|dated|users|ticker|session)
       SCHEDULE+=("$name")
       ;;
   esac
@@ -183,7 +184,7 @@ parse_use_cases() {
           add_selected_case "$uc"
         done
         ;;
-      config|rates|products|featured|featured-post|search|users|ticker|session)
+      config|dated|rates|products|featured|featured-post|search|users|ticker|session)
         add_selected_case "$cleaned"
         ;;
       *)
@@ -275,6 +276,10 @@ worker_loop() {
       config)
         # Archetype 1: Static slow config
         hit "/catalog/config"
+        ;;
+      dated)
+        # Archetype 1b: 30s static payload with per-second Date response header
+        hit "/catalog/dated"
         ;;
       products)
         # Archetype 3: Parameterized products 1..50

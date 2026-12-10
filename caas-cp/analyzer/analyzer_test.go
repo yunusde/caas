@@ -484,3 +484,84 @@ func TestAnalyzerPOSTFeaturedQueryPartialBodyAuthSafety(t *testing.T) {
 		t.Fatalf("expected positive SuggestedTTLSeconds, got %d", sug.SuggestedTTLSeconds)
 	}
 }
+
+func TestAnalyzerSuggestsVolatileResponseHeaders(t *testing.T) {
+	ctx := context.Background()
+	repo, err := store.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if err := repo.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := New(config.AnalyzerConfig{
+		MinRequests:           10,
+		MinObservationSeconds: 5,
+	}, repo)
+
+	base := time.Now().UTC().Add(-30 * time.Second)
+	var batch []schemas.TrafficEvent
+	for i := 0; i < 15; i++ {
+		batch = append(batch, schemas.TrafficEvent{
+			ServiceID:        "catalog-api",
+			ProxyID:          "proxy-hdr-obs",
+			Method:           "GET",
+			Path:             "/catalog/volatile-headers",
+			Timestamp:        base.Add(time.Duration(i*2) * time.Second),
+			ResponseStatus:   200,
+			ResponseHash:     "stable-effective-hash",
+			ResponseBodyHash: "identical-body-hash",
+			ResponseHeaders: map[string]string{
+				"Content-Type": "application/json",
+				"X-Region":     "eu-central",
+				"Date":         fmt.Sprintf("Thu, 10 Dec 2026 10:00:%02d GMT", i),
+				"X-Request-Id": fmt.Sprintf("req-%d", i),
+			},
+			LatencyMS: 80,
+		})
+	}
+
+	if _, err := eng.IngestBatch(ctx, batch, "http"); err != nil {
+		t.Fatal(err)
+	}
+
+	epID := EndpointID("catalog-api", "GET", "/catalog/volatile-headers")
+	ep, err := repo.GetEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected endpoint profile: %v", err)
+	}
+	wantSuggested := []string{"Date", "X-Request-Id"}
+	if !equalStringSlices(ep.SuggestedIgnoredResponseHeaders, wantSuggested) {
+		t.Fatalf("expected SuggestedIgnoredResponseHeaders=%v, got %v", wantSuggested, ep.SuggestedIgnoredResponseHeaders)
+	}
+
+	sug, err := repo.GetSuggestionByEndpoint(ctx, epID)
+	if err != nil {
+		t.Fatalf("expected suggestion: %v", err)
+	}
+	if !equalStringSlices(sug.IgnoredResponseHeaders, wantSuggested) {
+		t.Fatalf("expected Suggestion.IgnoredResponseHeaders=%v, got %v", wantSuggested, sug.IgnoredResponseHeaders)
+	}
+
+	diag := eng.DetailDiagnostics(epID)
+	if len(diag.ObservedResponseHeaders) != 4 {
+		t.Fatalf("expected 4 observed response headers, got %+v", diag.ObservedResponseHeaders)
+	}
+	// Sorted by ChangeRate descending: Date (1.0), X-Request-Id (1.0), Content-Type (0.0), X-Region (0.0)
+	if diag.ObservedResponseHeaders[0].ChangeRate != 1.0 || !diag.ObservedResponseHeaders[0].SuggestedIgnore {
+		t.Fatalf("expected top header change_rate=1.0 suggested=true, got %+v", diag.ObservedResponseHeaders[0])
+	}
+	if diag.ObservedResponseHeaders[3].ChangeRate != 0.0 || diag.ObservedResponseHeaders[3].SuggestedIgnore {
+		t.Fatalf("expected stable header change_rate=0.0 suggested=false, got %+v", diag.ObservedResponseHeaders[3])
+	}
+
+	proxyHdrs := eng.ObservedResponseHeadersForProxy("proxy-hdr-obs")
+	if len(proxyHdrs) != 4 {
+		t.Fatalf("expected 4 proxy-aggregated observed response headers, got %+v", proxyHdrs)
+	}
+	if proxyHdrs[0].ChangeRate != 1.0 || proxyHdrs[3].ChangeRate != 0.0 {
+		t.Fatalf("unexpected proxy header change rates: %+v", proxyHdrs)
+	}
+}

@@ -22,8 +22,9 @@ type Config struct {
 	ControlPlane     CPConfig                `yaml:"control_plane"`
 	Events           EventsConfig            `yaml:"events"`
 	Privacy          PrivacyConfig           `yaml:"privacy"`
-	Cache            CacheConfig             `yaml:"cache"`
-	Exclusions       []schemas.ExclusionRule `yaml:"exclusions"`
+	Cache                  CacheConfig             `yaml:"cache"`
+	IgnoredResponseHeaders []string                `yaml:"ignored_response_headers"`
+	Exclusions             []schemas.ExclusionRule `yaml:"exclusions"`
 	Rules            []schemas.CacheRule     `yaml:"rules"`
 }
 

@@ -298,6 +298,10 @@ export const en = {
     'Canonical JSON hash (or raw bytes) for POST/RPC queries; empty bodies have no effect',
   'ruleModal.bodyFieldsLabel': 'Body JSONPath Subset',
   'ruleModal.bodyFieldsHint': '(optional; empty = full canonical body)',
+  'ruleModal.ignoredRespHeadersLabel': 'Ignored Response Headers (Hash)',
+  'ruleModal.ignoredRespHeadersHint': '(comma-separated, optional)',
+  'ruleModal.ignoredRespHeadersNote':
+    'Values stay in cache and client responses, but are excluded from response hash stability/drift checks.',
   'ruleModal.createBtn': 'Create Rule',
   'ruleModal.errMissingTitle': 'Missing required fields',
   'ruleModal.errMissingDesc': 'Service ID and Path Pattern are required.',
@@ -788,6 +792,13 @@ export const en = {
   'proxies.card.overrideStatic': 'Override this static YAML upstream from Control Plane',
   'proxies.card.overrideDefault': 'Override default upstream from Control Plane',
   'proxies.card.noServices': 'No services reported',
+  'proxies.card.ignoredRespHeaders': 'Ignored Response Headers (Hash)',
+  'proxies.card.ignoredRespHeadersPlaceholder': 'Date, X-Request-Id, X-Trace-Id',
+  'proxies.card.ignoredRespHeadersHint':
+    'Excluded from response hash calculation while staying in cached responses.',
+  'proxies.card.noIgnoredRespHeaders': 'None configured',
+  'proxies.toast.ignoredHeadersSaved': 'Ignored response headers updated',
+  'proxies.toast.ignoredHeadersFailed': 'Failed to update ignored response headers',
   'proxies.routes.title': 'Control Plane Upstream Routes',
   'proxies.routes.subtitle':
     'Dynamic upstreams synced to all connected proxies (override static YAML routes with matching Service ID).',
@@ -979,6 +990,24 @@ export const en = {
   'drawer.toast.demotedToShadow': 'Rule demoted to Shadow',
   'drawer.toast.movedToShadow': 'Rule moved to Shadow',
   'drawer.toast.purged': 'Cache purged',
+  'drawer.toast.ignoredHeadersSaved': 'Endpoint ignored response headers updated',
+  'drawer.toast.ignoredHeadersFailed': 'Failed to update ignored response headers',
+  'drawer.ignoredRespHeaders.title': 'Ignored Response Headers (Hash)',
+  'drawer.ignoredRespHeaders.desc':
+    'These headers stay in cached responses returned to clients, but are excluded when calculating response hashes for stability, shadow, and canary drift checks.',
+  'drawer.ignoredRespHeaders.placeholder': 'Date, X-Request-Id, X-Trace-Id',
+  'drawer.ignoredRespHeaders.suggestedLabel': 'Analyzer suggested volatile headers:',
+  'drawer.ignoredRespHeaders.applySuggested': 'Apply suggested',
+  'respHeaders.observedTitle': 'Observed Upstream Response Headers ({count})',
+  'respHeaders.colHeader': 'Header',
+  'respHeaders.colChangeRate': 'Change Rate',
+  'respHeaders.colCardinality': 'Distinct / Obs',
+  'respHeaders.colSample': 'Latest Value',
+  'respHeaders.suggestedBadge': 'Suggested',
+  'respHeaders.selectAllVolatile': 'Select volatile',
+  'respHeaders.empty': 'No upstream response headers observed yet.',
+  'suggestions.ignoredRespHeaders': 'Ignore in response hash:',
+  'suggestions.ignoredRespHeadersPlaceholder': 'Date, X-Request-Id',
 } as const;
 
 export type TranslationKey = keyof typeof en;

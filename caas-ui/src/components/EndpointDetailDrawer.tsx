@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Rocket,
   Route,
+  Save,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -68,6 +69,12 @@ import {
   ServiceBadge,
   SuggestionStatusBadge,
 } from './Badges';
+import {
+  ObservedResponseHeadersPicker,
+  mergeHeadersIntoRaw,
+  parseHeaderList,
+  toggleHeaderInRaw,
+} from './ObservedResponseHeadersPicker';
 
 type DrawerTab = 'overview' | 'keys' | 'events';
 
@@ -91,6 +98,7 @@ export function EndpointDetailDrawer({
   const [error, setError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [tab, setTab] = useState<DrawerTab>('overview');
+  const [ignoredHeadersInput, setIgnoredHeadersInput] = useState('');
   const { config: readinessConfig } = useShadowReadinessConfig();
 
   const loadDetail = useCallback(async (id: string, silent = false) => {
@@ -103,6 +111,7 @@ export function EndpointDetailDrawer({
     try {
       const data = await api.getEndpointDetail(id);
       setDetail(data);
+      setIgnoredHeadersInput((data.endpoint.ignored_response_headers ?? []).join(', '));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('drawer.errLoad'));
     } finally {
@@ -141,6 +150,7 @@ export function EndpointDetailDrawer({
   const concreteKeys = detail?.concrete_keys ?? [];
   const recentEvents = detail?.recent_events ?? [];
   const breakerEvents = detail?.breaker_events ?? [];
+  const observedResponseHeaders = detail?.observed_response_headers ?? [];
 
   const gridColor = isDark ? '#1e293b' : '#e2e8f0';
   const axisStroke = isDark ? '#334155' : '#cbd5e1';
@@ -339,6 +349,26 @@ export function EndpointDetailDrawer({
     }
   };
 
+  const handleSaveIgnoredResponseHeaders = async (overrideList?: string[]) => {
+    if (!ep) return;
+    const headers = overrideList ?? ignoredHeadersInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setBusyAction('ignored_headers');
+    try {
+      const updated = await api.updateEndpoint(ep.id, { ignored_response_headers: headers });
+      setIgnoredHeadersInput((updated.ignored_response_headers ?? []).join(', '));
+      notify('success', t('drawer.toast.ignoredHeadersSaved'), `${ep.method} ${ep.route_template}`);
+      await loadDetail(endpointId, true);
+      onActionComplete?.();
+    } catch (err) {
+      notify('error', t('drawer.toast.ignoredHeadersFailed'), err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleDismissBreaker = async (evId: string) => {
     setBusyAction(`dismiss:${evId}`);
     try {
@@ -523,37 +553,127 @@ export function EndpointDetailDrawer({
                 </div>
               )}
 
-              {/* Block / Auth Safety Callout */}
-              {(ep.block_reason || ep.auth_safety_note) && (
-                <div
-                  className={`rounded-xl border p-3.5 ${
-                    ep.block_reason
-                      ? 'border-rose-200 bg-rose-50 dark:border-rose-500/35 dark:bg-rose-950/25'
-                      : 'border-cyan-200 bg-cyan-50 dark:border-cyan-500/30 dark:bg-cyan-950/20'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    {ep.block_reason ? (
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                    ) : (
-                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                    )}
-                    <div className="space-y-1 text-xs">
-                      {ep.block_reason && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-rose-900 dark:text-rose-200">
-                            {t('drawer.blockedFromShared')}
-                          </span>
-                          <BlockReasonBadge reason={ep.block_reason} full />
-                        </div>
-                      )}
-                      {ep.auth_safety_note && (
-                        <p className="text-slate-700 dark:text-slate-300">{ep.auth_safety_note}</p>
-                      )}
-                    </div>
+              {/* Per-Endpoint Ignored Response Headers (Hash) */}
+              <div className="rounded-xl border border-slate-200 bg-surface-850/70 p-3.5 dark:border-slate-800 dark:bg-surface-950/60">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {t('drawer.ignoredRespHeaders.title')}
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {t('drawer.ignoredRespHeaders.desc')}
+                    </p>
                   </div>
                 </div>
-              )}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={ignoredHeadersInput}
+                    onChange={(e) => setIgnoredHeadersInput(e.target.value)}
+                    placeholder={t('drawer.ignoredRespHeaders.placeholder')}
+                    className="input-field flex-1 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSaveIgnoredResponseHeaders()}
+                    className="btn-primary !py-1.5 text-[11px]"
+                  >
+                    {busyAction === 'ignored_headers' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    {t('common.saveChanges')}
+                  </button>
+                </div>
+                {ep.suggested_ignored_response_headers && ep.suggested_ignored_response_headers.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
+                      <Sparkles className="h-3 w-3" />
+                      {t('drawer.ignoredRespHeaders.suggestedLabel')}
+                    </span>
+                    {ep.suggested_ignored_response_headers.map((hdr) => (
+                      <span
+                        key={hdr}
+                        className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                      >
+                        {hdr}
+                      </span>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        const merged = parseHeaderList(
+                          mergeHeadersIntoRaw(ignoredHeadersInput, ep.suggested_ignored_response_headers ?? []),
+                        );
+                        setIgnoredHeadersInput(merged.join(', '));
+                        void handleSaveIgnoredResponseHeaders(merged);
+                      }}
+                      className="ml-1 rounded-md border border-amber-300 bg-amber-100/80 px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-200/80 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30"
+                    >
+                      {t('drawer.ignoredRespHeaders.applySuggested')}
+                    </button>
+                  </div>
+                )}
+                <ObservedResponseHeadersPicker
+                  headers={observedResponseHeaders}
+                  selectedHeaders={parseHeaderList(ignoredHeadersInput)}
+                  disabled={busyAction !== null}
+                  onToggleHeader={(headerName, nextSelected) => {
+                    setIgnoredHeadersInput((prev) => toggleHeaderInRaw(prev, headerName, nextSelected));
+                  }}
+                  onSelectVolatile={(volatileNames) => {
+                    setIgnoredHeadersInput((prev) => mergeHeadersIntoRaw(prev, volatileNames));
+                  }}
+                />
+              </div>
+
+              {/* Block / Auth Safety Callouts */}
+              {(() => {
+                const isSafeAuth =
+                  ep.auth_safety === 'public' || ep.auth_safety === 'shared_behind_auth';
+                const showSeparateAuthNote = Boolean(ep.auth_safety_note) && (!ep.block_reason || isSafeAuth);
+                const showInlineAuthNote = Boolean(ep.auth_safety_note) && Boolean(ep.block_reason) && !isSafeAuth;
+
+                return (
+                  <>
+                    {ep.block_reason && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 dark:border-rose-500/35 dark:bg-rose-950/25">
+                        <div className="flex items-start gap-2.5">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                          <div className="space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-rose-900 dark:text-rose-200">
+                                {t('drawer.blockedFromShared')}
+                              </span>
+                              <BlockReasonBadge reason={ep.block_reason} full />
+                            </div>
+                            {showInlineAuthNote && (
+                              <p className="text-slate-700 dark:text-slate-300">{ep.auth_safety_note}</p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {showSeparateAuthNote && (
+                      <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3.5 dark:border-cyan-500/30 dark:bg-cyan-950/20">
+                        <div className="flex items-start gap-2.5">
+                          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
+                          <div className="text-xs text-slate-700 dark:text-slate-300">
+                            <span className="mr-1.5 font-semibold text-cyan-900 dark:text-cyan-200">
+                              {t('endpoints.col.authSafety')}:
+                            </span>
+                            {ep.auth_safety_note}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Primary Metrics Grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

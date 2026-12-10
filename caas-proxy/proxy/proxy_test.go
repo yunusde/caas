@@ -889,3 +889,106 @@ func TestProxyPOSTBodyAndHeaderCaching(t *testing.T) {
 		t.Fatalf("expected 3 upstream calls (3 misses + 1 hit), got %d", got)
 	}
 }
+
+func TestProxyIgnoredResponseHeadersInHashButKeptInCache(t *testing.T) {
+	var seq atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := seq.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Date", "Thu, 10 Dec 2026 10:00:00 GMT")
+		w.Header().Set("X-Request-Id", fmt.Sprintf("req-%d", n))
+		w.Header().Set("X-Custom-Stable", "v1")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer upstream.Close()
+
+	rtr, err := router.NewRouter("catalog-api", upstream.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := telemetry.NewTracker()
+
+	// 1. Shadow rule WITHOUT X-Request-Id ignored -> changing X-Request-Id causes shadow mismatch.
+	matcher, err := rules.NewMatcher(nil, []schemas.CacheRule{
+		{
+			RuleID:        "r-shadow-hdr",
+			Version:       1,
+			ServiceID:     "catalog-api",
+			Method:        "GET",
+			PathPattern:   "/catalog/hdr-test",
+			RouteTemplate: "/catalog/hdr-test",
+			TTLSeconds:    60,
+			Phase:         schemas.PhaseShadow,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewProxy(Options{
+		ProxyID: "p-hdr",
+		Router:  rtr,
+		Cache:   cache.NewCache(16, nil),
+		Matcher: matcher,
+		Tracker: tracker,
+	})
+
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/catalog/hdr-test", nil))
+	}
+	deltas := tracker.FlushDeltas()
+	if len(deltas) != 1 || deltas[0].ShadowMismatch != 1 {
+		t.Fatalf("expected 1 shadow mismatch when X-Request-Id is not ignored, got %+v", deltas)
+	}
+
+	// 2. Now ignore X-Request-Id at proxy level -> shadow comparison matches AND cached response still keeps X-Request-Id!
+	p.SetIgnoredResponseHeaders([]string{"X-Request-Id"})
+	p.cache.Flush(context.Background())
+
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/catalog/hdr-test", nil))
+	}
+	deltas = tracker.FlushDeltas()
+	if len(deltas) != 1 || deltas[0].ShadowMatch != 1 || deltas[0].ShadowMismatch != 0 {
+		t.Fatalf("expected 1 shadow match when X-Request-Id is ignored, got %+v", deltas)
+	}
+
+	// 3. In Live mode with ignored header, cached response MUST still return X-Request-Id to the client.
+	if err := matcher.UpdateDynamicRules([]schemas.CacheRule{
+		{
+			RuleID:                 "r-live-hdr",
+			Version:                1,
+			ServiceID:              "catalog-api",
+			Method:                 "GET",
+			PathPattern:            "/catalog/live-hdr",
+			RouteTemplate:          "/catalog/live-hdr",
+			TTLSeconds:             60,
+			Phase:                  schemas.PhaseLive,
+			IgnoredResponseHeaders: []string{"X-Request-Id"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	missRec := httptest.NewRecorder()
+	p.ServeHTTP(missRec, httptest.NewRequest(http.MethodGet, "/catalog/live-hdr", nil))
+	if missRec.Header().Get("X-CaaS-Cache") != "MISS" {
+		t.Fatalf("expected MISS, got %q", missRec.Header().Get("X-CaaS-Cache"))
+	}
+	cachedReqID := missRec.Header().Get("X-Request-Id")
+	if cachedReqID == "" {
+		t.Fatalf("expected X-Request-Id to be present on MISS")
+	}
+
+	hitRec := httptest.NewRecorder()
+	p.ServeHTTP(hitRec, httptest.NewRequest(http.MethodGet, "/catalog/live-hdr", nil))
+	if hitRec.Header().Get("X-CaaS-Cache") != "HIT-L1" {
+		t.Fatalf("expected HIT-L1, got %q", hitRec.Header().Get("X-CaaS-Cache"))
+	}
+	if hitRec.Header().Get("X-Request-Id") != cachedReqID {
+		t.Fatalf("expected ignored header X-Request-Id=%q to stay in cache and be served on HIT, got %q", cachedReqID, hitRec.Header().Get("X-Request-Id"))
+	}
+}

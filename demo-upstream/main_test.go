@@ -466,3 +466,36 @@ func TestConcurrentRequestsRaceSafety(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCatalogDated30sStaticPayloadAndDateHeader(t *testing.T) {
+	now := time.Date(2026, 12, 10, 15, 0, 1, 0, time.UTC)
+	srv := NewServer(ServerConfig{
+		DisableLatency: true,
+		Now:            func() time.Time { return now },
+	})
+
+	get := func() (*httptest.ResponseRecorder, string) {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/catalog/dated", nil))
+		return rec, rec.Body.String()
+	}
+
+	r1, b1 := get()
+	now = now.Add(5 * time.Second) // still in same 30s bucket (t=6s), but Date header changed
+	r2, b2 := get()
+	now = now.Add(30 * time.Second) // next 30s bucket (t=36s)
+	r3, b3 := get()
+
+	if r1.Code != http.StatusOK || r2.Code != http.StatusOK || r3.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK across all calls, got %d %d %d", r1.Code, r2.Code, r3.Code)
+	}
+	if b1 != b2 {
+		t.Fatalf("expected identical body within 30s window, got:\n%s\nvs\n%s", b1, b2)
+	}
+	if r1.Header().Get("Date") == r2.Header().Get("Date") {
+		t.Fatalf("expected Date header to change per second, got %q", r1.Header().Get("Date"))
+	}
+	if b1 == b3 {
+		t.Fatalf("expected body to change after 30s window boundary")
+	}
+}

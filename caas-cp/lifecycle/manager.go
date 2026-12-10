@@ -19,6 +19,7 @@ import (
 	"caas-cp/metrics"
 	"caas-cp/store"
 	"caas-shared/keys"
+	"caas-shared/normalize"
 	"caas-shared/rules"
 	"caas-shared/schemas"
 )
@@ -50,9 +51,11 @@ type proxyState struct {
 	routes                []schemas.ServiceRoute
 	defaultServiceID      string
 	defaultUpstream       string
-	currentRulesetVersion int64
-	cachingDisabled       bool
-	flushEpoch            int64
+	currentRulesetVersion     int64
+	cachingDisabled           bool
+	ignoredResponseHeaders    []string
+	ignoredResponseHeadersSet bool
+	flushEpoch                int64
 	lastFlushEpoch        int64
 	forceResync           bool
 	cacheL1Bytes          int64
@@ -259,9 +262,10 @@ func (m *Manager) toProxyInfoLocked(st *proxyState, latestVer int64, now time.Ti
 		DefaultUpstream:       st.defaultUpstream,
 		CurrentRulesetVersion: st.currentRulesetVersion,
 		LatestRulesetVersion:  latestVer,
-		InSync:                st.currentRulesetVersion == latestVer,
-		CachingDisabled:       st.cachingDisabled,
-		FlushEpoch:            st.flushEpoch,
+		InSync:                 st.currentRulesetVersion == latestVer,
+		CachingDisabled:        st.cachingDisabled,
+		IgnoredResponseHeaders: append([]string(nil), st.ignoredResponseHeaders...),
+		FlushEpoch:             st.flushEpoch,
 		LastFlushEpoch:        st.lastFlushEpoch,
 		CacheL1Bytes:          st.cacheL1Bytes,
 		CacheL1MaxBytes:       st.cacheL1MaxBytes,
@@ -322,6 +326,10 @@ func (m *Manager) UpdateProxy(ctx context.Context, proxyID string, req schemas.U
 	}
 	if req.CachingDisabled != nil {
 		st.cachingDisabled = *req.CachingDisabled
+	}
+	if req.IgnoredResponseHeaders != nil {
+		st.ignoredResponseHeaders = keys.NormalizeHeaderList(*req.IgnoredResponseHeaders)
+		st.ignoredResponseHeadersSet = true
 	}
 	info := m.toProxyInfoLocked(st, latestVer, now)
 	m.mu.Unlock()
@@ -583,6 +591,15 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 	}
 	bodyFields = keys.NormalizeBodyFields(bodyFields)
 
+	var epIgnoredHeaders []string
+	if ep, err := m.repo.GetEndpoint(ctx, sug.EndpointID); err == nil && ep != nil {
+		epIgnoredHeaders = ep.IgnoredResponseHeaders
+	}
+	ignoredRespHeaders := keys.MergeHeaderLists(epIgnoredHeaders, sug.IgnoredResponseHeaders)
+	if req.IgnoredResponseHeaders != nil {
+		ignoredRespHeaders = keys.NormalizeHeaderList(req.IgnoredResponseHeaders)
+	}
+
 	now := time.Now().UTC()
 
 	// Reuse existing rule for this endpoint if one already exists.
@@ -599,11 +616,13 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 		before := *existing
 		before.CacheKeyHeaders = append([]string(nil), existing.CacheKeyHeaders...)
 		before.CacheKeyBodyFields = append([]string(nil), existing.CacheKeyBodyFields...)
+		before.IgnoredResponseHeaders = append([]string(nil), existing.IgnoredResponseHeaders...)
 		rule = *existing
 		rule.Version++
 		rule.CacheKeyHeaders = cacheKeyHeaders
 		rule.IncludeRequestBody = &includeBody
 		rule.CacheKeyBodyFields = bodyFields
+		rule.IgnoredResponseHeaders = ignoredRespHeaders
 		rule.TTLSeconds = ttl
 		rule.EnableBackgroundRefresh = enableRefresh
 		rule.RefreshIntervalSeconds = refreshInterval
@@ -627,6 +646,7 @@ func (m *Manager) ShadowFromSuggestion(ctx context.Context, suggestionID string,
 			CacheKeyHeaders:         cacheKeyHeaders,
 			IncludeRequestBody:      &includeBody,
 			CacheKeyBodyFields:      bodyFields,
+			IgnoredResponseHeaders:  ignoredRespHeaders,
 			TTLSeconds:              ttl,
 			EnableBackgroundRefresh: enableRefresh,
 			RefreshIntervalSeconds:  refreshInterval,
@@ -752,6 +772,7 @@ func (m *Manager) CreateRule(ctx context.Context, req schemas.CreateRuleRequest)
 		includeBody = *req.IncludeRequestBody
 	}
 	bodyFields := keys.NormalizeBodyFields(req.CacheKeyBodyFields)
+	ignoredRespHeaders := keys.NormalizeHeaderList(req.IgnoredResponseHeaders)
 
 	refreshInterval := req.RefreshIntervalSeconds
 	if req.EnableBackgroundRefresh && refreshInterval <= 0 {
@@ -769,6 +790,7 @@ func (m *Manager) CreateRule(ctx context.Context, req schemas.CreateRuleRequest)
 		CacheKeyHeaders:         cacheKeyHeaders,
 		IncludeRequestBody:      &includeBody,
 		CacheKeyBodyFields:      bodyFields,
+		IgnoredResponseHeaders:  ignoredRespHeaders,
 		TTLSeconds:              req.TTLSeconds,
 		EnableBackgroundRefresh: req.EnableBackgroundRefresh,
 		RefreshIntervalSeconds:  refreshInterval,
@@ -819,6 +841,7 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 	before := *rule
 	before.CacheKeyHeaders = append([]string(nil), rule.CacheKeyHeaders...)
 	before.CacheKeyBodyFields = append([]string(nil), rule.CacheKeyBodyFields...)
+	before.IgnoredResponseHeaders = append([]string(nil), rule.IgnoredResponseHeaders...)
 
 	if req.TTLSeconds != nil {
 		if *req.TTLSeconds <= 0 {
@@ -868,6 +891,9 @@ func (m *Manager) UpdateRule(ctx context.Context, ruleID string, req schemas.Upd
 	}
 	if req.CacheKeyBodyFields != nil {
 		rule.CacheKeyBodyFields = keys.NormalizeBodyFields(req.CacheKeyBodyFields)
+	}
+	if req.IgnoredResponseHeaders != nil {
+		rule.IgnoredResponseHeaders = keys.NormalizeHeaderList(req.IgnoredResponseHeaders)
 	}
 	if req.StatusReason != nil {
 		rule.StatusReason = strings.TrimSpace(*req.StatusReason)
@@ -1157,6 +1183,7 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 	now := time.Now().UTC()
 
 	var cachingDisabled bool
+	var ignoredResponseHeaders []string
 	var flushEpoch int64
 	var forceResync bool
 
@@ -1201,7 +1228,12 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 			st.startedAt = &t
 		}
 
+		if !st.ignoredResponseHeadersSet && len(req.IgnoredResponseHeaders) > 0 {
+			st.ignoredResponseHeaders = keys.NormalizeHeaderList(req.IgnoredResponseHeaders)
+		}
+
 		cachingDisabled = st.cachingDisabled
+		ignoredResponseHeaders = append([]string(nil), st.ignoredResponseHeaders...)
 		flushEpoch = st.flushEpoch
 		forceResync = st.forceResync
 		st.forceResync = false
@@ -1232,11 +1264,12 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 
 	changed := req.CurrentRulesetVersion != ver || forceResync
 	resp := &schemas.SyncResponse{
-		RulesetVersion:  ver,
-		Changed:         changed,
-		CachingDisabled: cachingDisabled,
-		FlushEpoch:      flushEpoch,
-		ServerTime:      now,
+		RulesetVersion:         ver,
+		Changed:                changed,
+		CachingDisabled:        cachingDisabled,
+		IgnoredResponseHeaders: ignoredResponseHeaders,
+		FlushEpoch:             flushEpoch,
+		ServerTime:             now,
 	}
 	if resp.Changed {
 		allRules, err := m.repo.ListRules(ctx, "", "")
@@ -1247,8 +1280,26 @@ func (m *Manager) HandleProxySync(ctx context.Context, req schemas.SyncRequest) 
 		if err != nil {
 			return nil, err
 		}
+		allEndpoints, err := m.repo.ListEndpoints(ctx, "", "")
+		if err != nil {
+			return nil, err
+		}
+		var policies []schemas.EndpointHeaderPolicy
+		for _, ep := range allEndpoints {
+			if len(ep.IgnoredResponseHeaders) == 0 {
+				continue
+			}
+			policies = append(policies, schemas.EndpointHeaderPolicy{
+				ServiceID:              ep.ServiceID,
+				Method:                 ep.Method,
+				PathPattern:            normalize.TemplateToPathPattern(ep.RouteTemplate),
+				RouteTemplate:          ep.RouteTemplate,
+				IgnoredResponseHeaders: append([]string(nil), ep.IgnoredResponseHeaders...),
+			})
+		}
 		resp.Rules = allRules
 		resp.Services = allServices
+		resp.EndpointPolicies = policies
 	}
 	return resp, nil
 }
@@ -1467,38 +1518,84 @@ func (m *Manager) UpdateEndpoint(ctx context.Context, id string, req schemas.Upd
 	if id == "" {
 		return nil, fmt.Errorf("%w: endpoint id is required", ErrValidation)
 	}
-	if req.Hidden == nil {
+	if req.Hidden == nil && req.IgnoredResponseHeaders == nil {
 		return m.repo.GetEndpoint(ctx, id)
 	}
 
-	ep, err := m.repo.SetEndpointHidden(ctx, id, *req.Hidden)
-	if err != nil {
-		return nil, err
+	var (
+		ep  *schemas.EndpointProfile
+		err error
+	)
+
+	if req.IgnoredResponseHeaders != nil {
+		before, getErr := m.repo.GetEndpoint(ctx, id)
+		if getErr != nil {
+			return nil, getErr
+		}
+		normalized := keys.NormalizeHeaderList(*req.IgnoredResponseHeaders)
+		ep, err = m.repo.SetEndpointIgnoredResponseHeaders(ctx, id, normalized)
+		if err != nil {
+			return nil, err
+		}
+		ver, bumpErr := m.repo.BumpRulesetVersion(ctx)
+		if bumpErr != nil {
+			return nil, bumpErr
+		}
+		fromHdrs := strings.Join(before.IgnoredResponseHeaders, ", ")
+		if fromHdrs == "" {
+			fromHdrs = "none"
+		}
+		toHdrs := strings.Join(normalized, ", ")
+		if toHdrs == "" {
+			toHdrs = "none"
+		}
+		m.recordHistory(ctx, schemas.RulesetHistoryEntry{
+			ID:             newID("rsh"),
+			RulesetVersion: ver,
+			Action:         "endpoint_updated",
+			Actor:          "operator",
+			ServiceID:      ep.ServiceID,
+			Method:         ep.Method,
+			RouteTemplate:  ep.RouteTemplate,
+			Summary:        fmt.Sprintf("Updated ignored response headers for %s %s (%s -> %s)", ep.Method, ep.RouteTemplate, fromHdrs, toHdrs),
+			Changes: []schemas.RulesetFieldChange{
+				{Field: "ignored_response_headers", From: fromHdrs, To: toHdrs},
+			},
+			Timestamp: time.Now().UTC(),
+		})
+		m.Broadcast("ruleset_updated", ver)
 	}
 
-	if *req.Hidden {
-		// Ensure the endpoint stays in Proxy mode (no caching) while hidden.
-		if rule, err := m.repo.GetRuleByEndpoint(ctx, ep.ServiceID, ep.Method, ep.RouteTemplate); err == nil && rule != nil {
-			if rule.Phase != schemas.PhasePaused {
-				if _, err := m.RollbackRule(ctx, rule.RuleID, schemas.RollbackRuleRequest{
-					TargetPhase: schemas.PhasePaused,
-					Reason:      "endpoint_hidden",
-				}); err != nil {
-					log.Printf("caas-cp lifecycle: failed to pause rule %s for hidden endpoint %s: %v", rule.RuleID, ep.ID, err)
+	if req.Hidden != nil {
+		ep, err = m.repo.SetEndpointHidden(ctx, id, *req.Hidden)
+		if err != nil {
+			return nil, err
+		}
+
+		if *req.Hidden {
+			// Ensure the endpoint stays in Proxy mode (no caching) while hidden.
+			if rule, err := m.repo.GetRuleByEndpoint(ctx, ep.ServiceID, ep.Method, ep.RouteTemplate); err == nil && rule != nil {
+				if rule.Phase != schemas.PhasePaused {
+					if _, err := m.RollbackRule(ctx, rule.RuleID, schemas.RollbackRuleRequest{
+						TargetPhase: schemas.PhasePaused,
+						Reason:      "endpoint_hidden",
+					}); err != nil {
+						log.Printf("caas-cp lifecycle: failed to pause rule %s for hidden endpoint %s: %v", rule.RuleID, ep.ID, err)
+					}
 				}
 			}
-		}
-		// Dismiss any pending suggestion so hidden endpoints stay out of the inbox.
-		if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
-			if sug.Status == schemas.SuggestionPending {
-				_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionDismissed, sug.RuleID)
+			// Dismiss any pending suggestion so hidden endpoints stay out of the inbox.
+			if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
+				if sug.Status == schemas.SuggestionPending {
+					_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionDismissed, sug.RuleID)
+				}
 			}
-		}
-	} else {
-		// When unhiding, restore a previously dismissed suggestion (without an active rule) back to pending.
-		if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
-			if sug.Status == schemas.SuggestionDismissed && sug.RuleID == "" {
-				_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionPending, "")
+		} else {
+			// When unhiding, restore a previously dismissed suggestion (without an active rule) back to pending.
+			if sug, err := m.repo.GetSuggestionByEndpoint(ctx, ep.ID); err == nil && sug != nil {
+				if sug.Status == schemas.SuggestionDismissed && sug.RuleID == "" {
+					_ = m.repo.UpdateSuggestionStatus(ctx, sug.ID, schemas.SuggestionPending, "")
+				}
 			}
 		}
 	}
@@ -1795,6 +1892,9 @@ func diffRules(before, after *schemas.CacheRule) []schemas.RulesetFieldChange {
 		if len(after.CacheKeyBodyFields) > 0 {
 			changes = append(changes, schemas.RulesetFieldChange{Field: "cache_key_body_fields", To: strings.Join(after.CacheKeyBodyFields, ", ")})
 		}
+		if len(after.IgnoredResponseHeaders) > 0 {
+			changes = append(changes, schemas.RulesetFieldChange{Field: "ignored_response_headers", To: strings.Join(after.IgnoredResponseHeaders, ", ")})
+		}
 		return changes
 	}
 
@@ -1878,6 +1978,21 @@ func diffRules(before, after *schemas.CacheRule) []schemas.RulesetFieldChange {
 			Field: "cache_key_body_fields",
 			From:  beforeBodyFields,
 			To:    afterBodyFields,
+		})
+	}
+	beforeIgnored := strings.Join(before.IgnoredResponseHeaders, ", ")
+	afterIgnored := strings.Join(after.IgnoredResponseHeaders, ", ")
+	if beforeIgnored != afterIgnored {
+		if beforeIgnored == "" {
+			beforeIgnored = "none"
+		}
+		if afterIgnored == "" {
+			afterIgnored = "none"
+		}
+		changes = append(changes, schemas.RulesetFieldChange{
+			Field: "ignored_response_headers",
+			From:  beforeIgnored,
+			To:    afterIgnored,
 		})
 	}
 	if before.PurgeEpoch != after.PurgeEpoch {

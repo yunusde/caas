@@ -51,6 +51,7 @@ interface InlineDraft {
   cacheKeyHeadersRaw: string;
   includeRequestBody: boolean;
   cacheKeyBodyFieldsRaw: string;
+  ignoredResponseHeadersRaw: string;
 }
 
 export function SuggestionsPage({
@@ -130,6 +131,7 @@ export function SuggestionsPage({
         cacheKeyHeadersRaw: (s.cache_key_headers ?? []).join(', '),
         includeRequestBody: s.include_request_body !== false,
         cacheKeyBodyFieldsRaw: (s.cache_key_body_fields ?? []).join(', '),
+        ignoredResponseHeadersRaw: (s.ignored_response_headers ?? []).join(', '),
       }
     );
   };
@@ -160,6 +162,10 @@ export function SuggestionsPage({
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean);
+    const ignoredResponseHeaders = draft.ignoredResponseHeadersRaw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
 
     setBusyMap((prev) => ({ ...prev, [s.id]: 'shadow' }));
     try {
@@ -170,6 +176,7 @@ export function SuggestionsPage({
         cache_key_headers: cacheKeyHeaders,
         include_request_body: draft.includeRequestBody,
         cache_key_body_fields: draft.includeRequestBody ? cacheKeyBodyFields : [],
+        ignored_response_headers: ignoredResponseHeaders,
       });
       notify(
         'success',
@@ -445,23 +452,44 @@ export function SuggestionsPage({
                     />
                   </div>
 
-                  {/* Detected Cache Key Metadata */}
-                  {((s.cache_key_headers && s.cache_key_headers.length > 0) || ep?.has_request_body) && (
+                  {/* Detected Cache Key & Ignored Response Headers Metadata */}
+                  {((s.cache_key_headers && s.cache_key_headers.length > 0) ||
+                    (s.ignored_response_headers && s.ignored_response_headers.length > 0) ||
+                    ep?.has_request_body) && (
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="font-medium text-slate-500 dark:text-slate-400">{t('suggestions.cacheKey')}</span>
-                      {ep?.has_request_body && (
-                        <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
-                          {t('suggestions.requestBodyHash')}
-                        </span>
+                      {((s.cache_key_headers && s.cache_key_headers.length > 0) || ep?.has_request_body) && (
+                        <>
+                          <span className="font-medium text-slate-500 dark:text-slate-400">{t('suggestions.cacheKey')}</span>
+                          {ep?.has_request_body && (
+                            <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">
+                              {t('suggestions.requestBodyHash')}
+                            </span>
+                          )}
+                          {s.cache_key_headers?.map((hdr) => (
+                            <span
+                              key={hdr}
+                              className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+                            >
+                              {t('suggestions.headerPrefix', { header: hdr })}
+                            </span>
+                          ))}
+                        </>
                       )}
-                      {s.cache_key_headers?.map((hdr) => (
-                        <span
-                          key={hdr}
-                          className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
-                        >
-                          {t('suggestions.headerPrefix', { header: hdr })}
-                        </span>
-                      ))}
+                      {s.ignored_response_headers && s.ignored_response_headers.length > 0 && (
+                        <>
+                          <span className="font-medium text-slate-500 dark:text-slate-400">
+                            {t('suggestions.ignoredRespHeaders')}
+                          </span>
+                          {s.ignored_response_headers.map((hdr) => (
+                            <span
+                              key={hdr}
+                              className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                            >
+                              {hdr}
+                            </span>
+                          ))}
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -548,6 +576,19 @@ export function SuggestionsPage({
                               value={draft.cacheKeyHeadersRaw}
                               onChange={(e) => updateDraft(s, { cacheKeyHeadersRaw: e.target.value })}
                               placeholder="Accept-Language, X-Currency"
+                              className="input-field w-44 font-mono"
+                            />
+                          </label>
+
+                          <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {t('suggestions.ignoredRespHeaders')}
+                            </span>
+                            <input
+                              type="text"
+                              value={draft.ignoredResponseHeadersRaw}
+                              onChange={(e) => updateDraft(s, { ignoredResponseHeadersRaw: e.target.value })}
+                              placeholder={t('suggestions.ignoredRespHeadersPlaceholder')}
                               className="input-field w-44 font-mono"
                             />
                           </label>

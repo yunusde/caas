@@ -159,6 +159,8 @@ export const api = {
         ...p,
         service_ids: p.service_ids ?? [],
         routes: p.routes ?? [],
+        ignored_response_headers: p.ignored_response_headers ?? [],
+        observed_response_headers: p.observed_response_headers ?? [],
       })),
     };
   },
@@ -224,6 +226,8 @@ export const api = {
       endpoint: {
         ...data.endpoint,
         sample_paths: data.endpoint.sample_paths ?? [],
+        ignored_response_headers: data.endpoint.ignored_response_headers ?? [],
+        suggested_ignored_response_headers: data.endpoint.suggested_ignored_response_headers ?? [],
       },
       rule: data.rule ? normalizeRuleWithStats(data.rule) : data.rule,
       stability_samples: data.stability_samples ?? [],
@@ -232,6 +236,7 @@ export const api = {
       concrete_keys: data.concrete_keys ?? [],
       recent_events: data.recent_events ?? [],
       breaker_events: data.breaker_events ?? [],
+      observed_response_headers: data.observed_response_headers ?? [],
     };
   },
 

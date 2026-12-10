@@ -74,6 +74,90 @@ func NormalizeHeaderList(headers []string) []string {
 	return out
 }
 
+// MergeHeaderLists combines multiple header lists, trimming, deduplicating (case-insensitively), and sorting.
+func MergeHeaderLists(lists ...[]string) []string {
+	total := 0
+	for _, l := range lists {
+		total += len(l)
+	}
+	if total == 0 {
+		return nil
+	}
+	merged := make([]string, 0, total)
+	for _, l := range lists {
+		merged = append(merged, l...)
+	}
+	return NormalizeHeaderList(merged)
+}
+
+var responseHashSkipHeaders = map[string]bool{
+	"connection":          true,
+	"keep-alive":          true,
+	"proxy-authenticate":  true,
+	"proxy-authorization": true,
+	"te":                  true,
+	"trailers":            true,
+	"transfer-encoding":   true,
+	"upgrade":             true,
+	"content-length":      true,
+}
+
+// HashResponseBody computes a deterministic SHA-256 hex digest of the raw response body bytes.
+func HashResponseBody(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+// HashResponse computes a deterministic SHA-256 hex digest of a response body and its
+// non-ignored, non-hop-by-hop response headers. Ignored header names are matched case-insensitively
+// and excluded from the hash while remaining intact in cached responses.
+func HashResponse(body []byte, headers map[string]string, ignoredHeaders []string) string {
+	if len(headers) == 0 {
+		return HashResponseBody(body)
+	}
+
+	ignored := make(map[string]struct{}, len(ignoredHeaders))
+	for _, h := range ignoredHeaders {
+		lower := strings.ToLower(strings.TrimSpace(h))
+		if lower != "" {
+			ignored[lower] = struct{}{}
+		}
+	}
+
+	lowerHeaders := make(map[string]string, len(headers))
+	includedKeys := make([]string, 0, len(headers))
+	for k, v := range headers {
+		lower := strings.ToLower(strings.TrimSpace(k))
+		if lower == "" || responseHashSkipHeaders[lower] {
+			continue
+		}
+		if _, skip := ignored[lower]; skip {
+			continue
+		}
+		if _, exists := lowerHeaders[lower]; !exists {
+			includedKeys = append(includedKeys, lower)
+		}
+		lowerHeaders[lower] = v
+	}
+
+	if len(includedKeys) == 0 {
+		return HashResponseBody(body)
+	}
+
+	sort.Strings(includedKeys)
+
+	h := sha256.New()
+	h.Write(body)
+	h.Write([]byte{0})
+	for _, k := range includedKeys {
+		h.Write([]byte(k))
+		h.Write([]byte{':'})
+		h.Write([]byte(lowerHeaders[k]))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // NormalizeBodyFields trims, deduplicates, and sorts JSONPath body field selectors.
 func NormalizeBodyFields(fields []string) []string {
 	if len(fields) == 0 {

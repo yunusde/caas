@@ -42,6 +42,7 @@ export function RuleEditorModal({
   const [cacheKeyHeadersRaw, setCacheKeyHeadersRaw] = useState('');
   const [includeRequestBody, setIncludeRequestBody] = useState(true);
   const [cacheKeyBodyFieldsRaw, setCacheKeyBodyFieldsRaw] = useState('');
+  const [ignoredResponseHeadersRaw, setIgnoredResponseHeadersRaw] = useState('');
 
   const initialRuleId = initialRule?.rule_id ?? null;
 
@@ -64,6 +65,7 @@ export function RuleEditorModal({
       setCacheKeyHeadersRaw((initialRule.cache_key_headers ?? []).join(', '));
       setIncludeRequestBody(initialRule.include_request_body !== false);
       setCacheKeyBodyFieldsRaw((initialRule.cache_key_body_fields ?? []).join(', '));
+      setIgnoredResponseHeadersRaw((initialRule.ignored_response_headers ?? []).join(', '));
     } else {
       setServiceId(availableServices[0] ?? 'catalog-api');
       setMethod('GET');
@@ -79,6 +81,7 @@ export function RuleEditorModal({
       setCacheKeyHeadersRaw('');
       setIncludeRequestBody(true);
       setCacheKeyBodyFieldsRaw('');
+      setIgnoredResponseHeadersRaw('');
     }
     // Intentionally initialize form state only when the modal opens or switches target rule/mode,
     // not when background polling refreshes props like availableServices or initialRule references.
@@ -104,6 +107,10 @@ export function RuleEditorModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const ignoredResponseHeaders = ignoredResponseHeadersRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     setSubmitting(true);
     try {
@@ -122,6 +129,7 @@ export function RuleEditorModal({
           cache_key_headers: cacheKeyHeaders.length > 0 ? cacheKeyHeaders : undefined,
           include_request_body: includeRequestBody,
           cache_key_body_fields: includeRequestBody && cacheKeyBodyFields.length > 0 ? cacheKeyBodyFields : undefined,
+          ignored_response_headers: ignoredResponseHeaders.length > 0 ? ignoredResponseHeaders : undefined,
           ttl_seconds: parsedTtl,
           enable_background_refresh: enableSWR,
           refresh_interval_seconds: parsedRefresh,
@@ -144,6 +152,7 @@ export function RuleEditorModal({
           cache_key_headers: cacheKeyHeaders,
           include_request_body: includeRequestBody,
           cache_key_body_fields: includeRequestBody ? cacheKeyBodyFields : [],
+          ignored_response_headers: ignoredResponseHeaders,
         };
         saved = await api.updateRule(initialRule.rule_id, payload);
         notify(
@@ -445,6 +454,22 @@ export function RuleEditorModal({
                 />
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+              {t('ruleModal.ignoredRespHeadersLabel')}{' '}
+              <span className="text-slate-400 dark:text-slate-500">{t('ruleModal.ignoredRespHeadersHint')}</span>
+            </label>
+            <input
+              value={ignoredResponseHeadersRaw}
+              onChange={(e) => setIgnoredResponseHeadersRaw(e.target.value)}
+              placeholder="Date, X-Request-Id, X-Trace-Id"
+              className="input-field w-full font-mono"
+            />
+            <p className="mt-1 text-[10px] text-slate-500">
+              {t('ruleModal.ignoredRespHeadersNote')}
+            </p>
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">

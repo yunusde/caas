@@ -15,6 +15,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Save,
   Search,
   Server,
   ShieldAlert,
@@ -25,6 +26,12 @@ import {
 import { api } from '../api/client';
 import type { ProxyInfo, ServiceRoute } from '../api/types';
 import { ServiceBadge } from '../components/Badges';
+import {
+  ObservedResponseHeadersPicker,
+  mergeHeadersIntoRaw,
+  parseHeaderList,
+  toggleHeaderInRaw,
+} from '../components/ObservedResponseHeadersPicker';
 import { ServiceRouteModal } from '../components/ServiceRouteModal';
 import { EmptyState, LoadingPanel, SectionHeader } from '../components/States';
 import { useI18n } from '../context/I18nContext';
@@ -82,6 +89,8 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
   const [editingIsOverride, setEditingIsOverride] = useState(false);
   const [deletingServiceId, setDeletingServiceId] = useState<string | null>(null);
   const [confirmDeleteServiceId, setConfirmDeleteServiceId] = useState<string | null>(null);
+  const [editingIgnoredProxyId, setEditingIgnoredProxyId] = useState<string | null>(null);
+  const [ignoredHeadersDraft, setIgnoredHeadersDraft] = useState('');
 
   const cpServiceMap = useMemo(() => {
     const map = new Map<string, ServiceRoute>();
@@ -242,6 +251,24 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
       await onRefresh();
     } catch (err) {
       notify('error', t('proxies.toast.proxyRemoveFailed'), err instanceof Error ? err.message : undefined);
+    } finally {
+      setProxyBusy(proxy.proxy_id, null);
+    }
+  };
+
+  const handleSaveIgnoredHeaders = async (proxy: ProxyInfo) => {
+    const parsed = ignoredHeadersDraft
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setProxyBusy(proxy.proxy_id, 'ignored_headers');
+    try {
+      await api.updateProxy(proxy.proxy_id, { ignored_response_headers: parsed });
+      setEditingIgnoredProxyId(null);
+      notify('success', t('proxies.toast.ignoredHeadersSaved'), proxy.proxy_id);
+      await onRefresh();
+    } catch (err) {
+      notify('error', t('proxies.toast.ignoredHeadersFailed'), err instanceof Error ? err.message : undefined);
     } finally {
       setProxyBusy(proxy.proxy_id, null);
     }
@@ -851,6 +878,123 @@ export function ProxiesPage({ proxies, services, rulesetVersion, loading, onRefr
                       </div>
                     );
                   })()}
+                </div>
+
+                {/* Per-Proxy Ignored Response Headers */}
+                <div className="mt-3 card-muted p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        {t('proxies.card.ignoredRespHeaders')}
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {t('proxies.card.ignoredRespHeadersHint')}
+                      </p>
+                    </div>
+                    {editingIgnoredProxyId !== proxy.proxy_id && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => {
+                          setEditingIgnoredProxyId(proxy.proxy_id);
+                          setIgnoredHeadersDraft((proxy.ignored_response_headers ?? []).join(', '));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-surface-900 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-surface-950 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        {t('common.edit')}
+                      </button>
+                    )}
+                  </div>
+
+                  {editingIgnoredProxyId === proxy.proxy_id ? (
+                    <div className="mt-2 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={ignoredHeadersDraft}
+                          onChange={(e) => setIgnoredHeadersDraft(e.target.value)}
+                          placeholder={t('proxies.card.ignoredRespHeadersPlaceholder')}
+                          className="input-field flex-1 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void handleSaveIgnoredHeaders(proxy)}
+                          className="btn-primary !py-1.5 text-[11px]"
+                        >
+                          {busy === 'ignored_headers' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Save className="h-3.5 w-3.5" />
+                          )}
+                          {t('common.saveChanges')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => setEditingIgnoredProxyId(null)}
+                          className="btn-secondary !py-1.5 text-[11px]"
+                        >
+                          {t('common.cancel')}
+                        </button>
+                      </div>
+                      <ObservedResponseHeadersPicker
+                        headers={proxy.observed_response_headers ?? []}
+                        selectedHeaders={parseHeaderList(ignoredHeadersDraft)}
+                        disabled={Boolean(busy)}
+                        onToggleHeader={(headerName, nextSelected) => {
+                          setIgnoredHeadersDraft((prev) => toggleHeaderInRaw(prev, headerName, nextSelected));
+                        }}
+                        onSelectVolatile={(volatileNames) => {
+                          setIgnoredHeadersDraft((prev) => mergeHeadersIntoRaw(prev, volatileNames));
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {proxy.ignored_response_headers && proxy.ignored_response_headers.length > 0 ? (
+                          proxy.ignored_response_headers.map((hdr) => (
+                            <span
+                              key={hdr}
+                              className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[11px] text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                            >
+                              {hdr}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            {t('proxies.card.noIgnoredRespHeaders')}
+                          </span>
+                        )}
+                      </div>
+                      {proxy.observed_response_headers && proxy.observed_response_headers.length > 0 && (
+                        <ObservedResponseHeadersPicker
+                          headers={proxy.observed_response_headers}
+                          selectedHeaders={proxy.ignored_response_headers ?? []}
+                          disabled={Boolean(busy)}
+                          onToggleHeader={(headerName, nextSelected) => {
+                            const nextRaw = toggleHeaderInRaw(
+                              (proxy.ignored_response_headers ?? []).join(', '),
+                              headerName,
+                              nextSelected,
+                            );
+                            setEditingIgnoredProxyId(proxy.proxy_id);
+                            setIgnoredHeadersDraft(nextRaw);
+                          }}
+                          onSelectVolatile={(volatileNames) => {
+                            const nextRaw = mergeHeadersIntoRaw(
+                              (proxy.ignored_response_headers ?? []).join(', '),
+                              volatileNames,
+                            );
+                            setEditingIgnoredProxyId(proxy.proxy_id);
+                            setIgnoredHeadersDraft(nextRaw);
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             );

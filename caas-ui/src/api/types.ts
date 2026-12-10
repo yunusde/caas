@@ -43,6 +43,7 @@ export interface CacheRule {
   cache_key_headers?: string[];
   include_request_body?: boolean;
   cache_key_body_fields?: string[];
+  ignored_response_headers?: string[];
   ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds: number;
@@ -119,6 +120,8 @@ export interface EndpointProfile {
   last_seen: string;
   sample_paths?: string[];
   detected_vary_headers?: string[];
+  ignored_response_headers?: string[];
+  suggested_ignored_response_headers?: string[];
   has_request_body?: boolean;
   proxy_ids?: string[];
   block_reason?: string;
@@ -135,6 +138,7 @@ export interface Suggestion {
   cache_key_headers?: string[];
   include_request_body?: boolean;
   cache_key_body_fields?: string[];
+  ignored_response_headers?: string[];
   suggested_ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds: number;
@@ -248,6 +252,18 @@ export interface AuthDiagnostics {
   agreement_rate: number;
 }
 
+export interface ObservedResponseHeader {
+  name: string;
+  observations: number;
+  distinct_values: number;
+  same_body_comparisons: number;
+  same_body_changes: number;
+  change_rate: number;
+  overall_change_rate: number;
+  sample_value?: string;
+  suggested_ignore: boolean;
+}
+
 export interface EndpointDetailResponse {
   endpoint: EndpointProfile;
   suggestion?: Suggestion | null;
@@ -259,6 +275,7 @@ export interface EndpointDetailResponse {
   concrete_keys?: ConcreteKeySummary[];
   recent_events?: ObservedEventSample[];
   breaker_events?: CircuitBreakerEvent[];
+  observed_response_headers?: ObservedResponseHeader[];
 }
 
 export interface ShadowSuggestionRequest {
@@ -271,6 +288,7 @@ export interface ShadowSuggestionRequest {
   cache_key_headers?: string[];
   include_request_body?: boolean;
   cache_key_body_fields?: string[];
+  ignored_response_headers?: string[];
 }
 
 export interface CreateRuleRequest {
@@ -281,6 +299,7 @@ export interface CreateRuleRequest {
   cache_key_headers?: string[];
   include_request_body?: boolean;
   cache_key_body_fields?: string[];
+  ignored_response_headers?: string[];
   ttl_seconds: number;
   enable_background_refresh: boolean;
   refresh_interval_seconds?: number;
@@ -300,6 +319,7 @@ export interface UpdateRuleRequest {
   cache_key_headers?: string[];
   include_request_body?: boolean;
   cache_key_body_fields?: string[];
+  ignored_response_headers?: string[];
   status_reason?: string;
 }
 
@@ -391,6 +411,8 @@ export interface ProxyInfo {
   latest_ruleset_version: number;
   in_sync: boolean;
   caching_disabled: boolean;
+  ignored_response_headers?: string[];
+  observed_response_headers?: ObservedResponseHeader[];
   flush_epoch: number;
   last_flush_epoch: number;
   cache_l1_bytes: number;
@@ -410,10 +432,12 @@ export interface ListProxiesResponse {
 
 export interface UpdateProxyRequest {
   caching_disabled?: boolean;
+  ignored_response_headers?: string[];
 }
 
 export interface UpdateEndpointRequest {
   hidden?: boolean;
+  ignored_response_headers?: string[];
 }
 
 export interface ProxyActionResponse {

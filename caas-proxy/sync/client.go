@@ -23,9 +23,10 @@ import (
 )
 
 type backupSnapshot struct {
-	RulesetVersion int64                  `json:"ruleset_version"`
-	Rules          []schemas.CacheRule    `json:"rules"`
-	Services       []schemas.ServiceRoute `json:"services"`
+	RulesetVersion   int64                          `json:"ruleset_version"`
+	Rules            []schemas.CacheRule            `json:"rules"`
+	Services         []schemas.ServiceRoute         `json:"services"`
+	EndpointPolicies []schemas.EndpointHeaderPolicy `json:"endpoint_policies,omitempty"`
 }
 
 // Client handles outbound registration, telemetry reporting, and ruleset sync with caas-cp.
@@ -43,33 +44,37 @@ type Client struct {
 	matcher           *rules.Matcher
 	router            *router.Router
 	tracker           *telemetry.Tracker
-	onCachingDisabled func(bool)
-	onFlushCache      func(context.Context) error
-	httpCli           *http.Client
-	streamCli         *http.Client
+	onCachingDisabled        func(bool)
+	onIgnoredResponseHeaders func([]string)
+	onFlushCache             func(context.Context) error
+	httpCli                  *http.Client
+	streamCli                *http.Client
 
-	syncMu          sync.Mutex // serializes SyncOnce / snapshot applications across poll and SSE loops
-	mu              sync.Mutex // guards currentVersion, cachingDisabled, lastFlushEpoch
-	currentVersion  int64
-	cachingDisabled bool
-	lastFlushEpoch  int64
-	wg              sync.WaitGroup
+	syncMu                 sync.Mutex // serializes SyncOnce / snapshot applications across poll and SSE loops
+	mu                     sync.Mutex // guards currentVersion, cachingDisabled, ignoredResponseHeaders, lastFlushEpoch
+	currentVersion         int64
+	cachingDisabled        bool
+	ignoredResponseHeaders []string
+	lastFlushEpoch         int64
+	wg                     sync.WaitGroup
 }
 
 type Options struct {
-	CPURL             string
-	ProxyID           string
-	SyncMode          string
-	ListenAddr        string
-	AdminAddr         string
-	PollInterval      time.Duration
-	BackupPath        string
-	Cache             *cache.Cache
-	Matcher           *rules.Matcher
-	Router            *router.Router
-	Tracker           *telemetry.Tracker
-	OnCachingDisabled func(bool)
-	OnFlushCache      func(context.Context) error
+	CPURL                         string
+	ProxyID                       string
+	SyncMode                      string
+	ListenAddr                    string
+	AdminAddr                     string
+	PollInterval                  time.Duration
+	BackupPath                    string
+	Cache                         *cache.Cache
+	Matcher                       *rules.Matcher
+	Router                        *router.Router
+	Tracker                       *telemetry.Tracker
+	InitialIgnoredResponseHeaders []string
+	OnCachingDisabled             func(bool)
+	OnIgnoredResponseHeaders      func([]string)
+	OnFlushCache                  func(context.Context) error
 }
 
 func NewClient(opts Options) *Client {
@@ -91,9 +96,11 @@ func NewClient(opts Options) *Client {
 		cache:             opts.Cache,
 		matcher:           opts.Matcher,
 		router:            opts.Router,
-		tracker:           opts.Tracker,
-		onCachingDisabled: opts.OnCachingDisabled,
-		onFlushCache:      opts.OnFlushCache,
+		tracker:                  opts.Tracker,
+		ignoredResponseHeaders:   append([]string(nil), opts.InitialIgnoredResponseHeaders...),
+		onCachingDisabled:        opts.OnCachingDisabled,
+		onIgnoredResponseHeaders: opts.OnIgnoredResponseHeaders,
+		onFlushCache:             opts.OnFlushCache,
 		httpCli:           &http.Client{Timeout: 8 * time.Second},
 		streamCli:         &http.Client{}, // no overall timeout for persistent SSE stream
 	}
@@ -179,24 +186,26 @@ func (c *Client) SyncOnce(ctx context.Context) {
 
 	c.mu.Lock()
 	cachingDisabled := c.cachingDisabled
+	ignoredHeaders := append([]string(nil), c.ignoredResponseHeaders...)
 	lastFlushEpoch := c.lastFlushEpoch
 	c.mu.Unlock()
 
 	startedAt := c.startedAt
 	reqBody := schemas.SyncRequest{
-		ProxyID:               c.proxyID,
-		ServiceIDs:            serviceIDs,
-		Routes:                routes,
-		DefaultServiceID:      defaultServiceID,
-		DefaultUpstream:       defaultUpstream,
-		CurrentRulesetVersion: ver,
-		TelemetryDeltas:       deltas,
-		ListenAddr:            c.listenAddr,
-		AdminAddr:             c.adminAddr,
-		SyncMode:              c.syncMode,
-		CachingDisabled:       cachingDisabled,
-		LastFlushEpoch:        lastFlushEpoch,
-		StartedAt:             &startedAt,
+		ProxyID:                c.proxyID,
+		ServiceIDs:             serviceIDs,
+		Routes:                 routes,
+		DefaultServiceID:       defaultServiceID,
+		DefaultUpstream:        defaultUpstream,
+		CurrentRulesetVersion:  ver,
+		TelemetryDeltas:        deltas,
+		ListenAddr:             c.listenAddr,
+		AdminAddr:              c.adminAddr,
+		SyncMode:               c.syncMode,
+		CachingDisabled:        cachingDisabled,
+		IgnoredResponseHeaders: ignoredHeaders,
+		LastFlushEpoch:         lastFlushEpoch,
+		StartedAt:              &startedAt,
 	}
 	if c.cache != nil {
 		reqBody.CacheL1Bytes = c.cache.CurrentBytes()
@@ -239,13 +248,14 @@ func (c *Client) SyncOnce(ctx context.Context) {
 	}
 
 	if syncResp.Changed {
-		c.applySnapshotLocked(syncResp.RulesetVersion, syncResp.Rules, syncResp.Services)
+		c.applySnapshotLocked(syncResp.RulesetVersion, syncResp.Rules, syncResp.Services, syncResp.EndpointPolicies)
 	}
 
-	// Apply per-proxy caching bypass directive.
+	// Apply per-proxy caching bypass and ignored response headers directives.
 	c.mu.Lock()
 	prevDisabled := c.cachingDisabled
 	c.cachingDisabled = syncResp.CachingDisabled
+	c.ignoredResponseHeaders = append([]string(nil), syncResp.IgnoredResponseHeaders...)
 	prevFlushEpoch := c.lastFlushEpoch
 	c.mu.Unlock()
 
@@ -254,6 +264,9 @@ func (c *Client) SyncOnce(ctx context.Context) {
 	}
 	if c.onCachingDisabled != nil {
 		c.onCachingDisabled(syncResp.CachingDisabled)
+	}
+	if c.onIgnoredResponseHeaders != nil {
+		c.onIgnoredResponseHeaders(syncResp.IgnoredResponseHeaders)
 	}
 
 	// Execute remote cache flush if CP bumped this proxy's flush_epoch.
@@ -351,11 +364,14 @@ func (c *Client) listenSSE(ctx context.Context) (bool, error) {
 	return true, scanner.Err()
 }
 
-func (c *Client) applySnapshotLocked(version int64, dynamicRules []schemas.CacheRule, services []schemas.ServiceRoute) {
+func (c *Client) applySnapshotLocked(version int64, dynamicRules []schemas.CacheRule, services []schemas.ServiceRoute, endpointPolicies []schemas.EndpointHeaderPolicy) {
 	if c.matcher != nil {
 		if err := c.matcher.UpdateDynamicRules(dynamicRules); err != nil {
 			log.Printf("[SYNC] failed to apply ruleset v%d: %v", version, err)
 			return
+		}
+		if err := c.matcher.UpdateEndpointPolicies(endpointPolicies); err != nil {
+			log.Printf("[SYNC] failed to apply endpoint header policies v%d: %v", version, err)
 		}
 	}
 	if c.router != nil {
@@ -369,11 +385,12 @@ func (c *Client) applySnapshotLocked(version int64, dynamicRules []schemas.Cache
 	c.mu.Unlock()
 
 	c.saveBackup(backupSnapshot{
-		RulesetVersion: version,
-		Rules:          dynamicRules,
-		Services:       services,
+		RulesetVersion:   version,
+		Rules:            dynamicRules,
+		Services:         services,
+		EndpointPolicies: endpointPolicies,
 	})
-	log.Printf("[SYNC] applied ruleset v%d (%d dynamic rules, %d services)", version, len(dynamicRules), len(services))
+	log.Printf("[SYNC] applied ruleset v%d (%d dynamic rules, %d services, %d endpoint header policies)", version, len(dynamicRules), len(services), len(endpointPolicies))
 }
 
 func (c *Client) loadBackup() {
@@ -396,6 +413,7 @@ func (c *Client) loadBackup() {
 			log.Printf("[SYNC] failed to restore rules from backup %s: %v", c.backupPath, err)
 			return
 		}
+		_ = c.matcher.UpdateEndpointPolicies(snap.EndpointPolicies)
 	}
 	if c.router != nil {
 		_ = c.router.UpdateDynamicRoutes(snap.Services)

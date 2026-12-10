@@ -228,6 +228,11 @@ func (s *Server) handleListProxies(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.analyzer != nil {
+		for i := range resp.Proxies {
+			resp.Proxies[i].ObservedResponseHeaders = s.analyzer.ObservedResponseHeadersForProxy(resp.Proxies[i].ProxyID)
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -242,6 +247,9 @@ func (s *Server) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	if req.IgnoredResponseHeaders != nil && s.analyzer != nil {
+		s.analyzer.ResetProxyStability(r.Context(), id)
 	}
 	writeJSON(w, http.StatusOK, info)
 }
@@ -351,16 +359,17 @@ func (s *Server) handleGetEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, schemas.EndpointDetailResponse{
-		Endpoint:         *ep,
-		Suggestion:       sug,
-		Rule:             ruleWithStats,
-		StabilitySamples: samples,
-		StatusCodeCounts: diag.StatusCodeCounts,
-		AuthDiagnostics:  diag.AuthDiagnostics,
-		TTLSimulations:   diag.TTLSimulations,
-		ConcreteKeys:     diag.ConcreteKeys,
-		RecentEvents:     diag.RecentEvents,
-		BreakerEvents:    epBreakerEvents,
+		Endpoint:                *ep,
+		Suggestion:              sug,
+		Rule:                    ruleWithStats,
+		StabilitySamples:        samples,
+		StatusCodeCounts:        diag.StatusCodeCounts,
+		AuthDiagnostics:         diag.AuthDiagnostics,
+		TTLSimulations:          diag.TTLSimulations,
+		ConcreteKeys:            diag.ConcreteKeys,
+		RecentEvents:            diag.RecentEvents,
+		BreakerEvents:           epBreakerEvents,
+		ObservedResponseHeaders: diag.ObservedResponseHeaders,
 	})
 }
 
@@ -375,6 +384,12 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	if req.IgnoredResponseHeaders != nil && s.analyzer != nil {
+		s.analyzer.ResetEndpointStability(r.Context(), id)
+		if refreshed, err := s.repo.GetEndpoint(r.Context(), id); err == nil && refreshed != nil {
+			ep = refreshed
+		}
 	}
 	writeJSON(w, http.StatusOK, ep)
 }

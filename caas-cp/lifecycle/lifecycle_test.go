@@ -671,3 +671,100 @@ func TestHideAndUnhideEndpointKeepsProxy(t *testing.T) {
 		t.Fatalf("expected suggestion restored to pending, got %s", sugAfter.Status)
 	}
 }
+
+func TestIgnoredResponseHeadersPerProxyAndPerEndpoint(t *testing.T) {
+	ctx := context.Background()
+	repo, err := store.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if err := repo.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(repo, config.CircuitBreakerConfig{})
+	now := time.Now().UTC()
+
+	// 1. Proxy registers with static default ignored headers.
+	sync1, err := mgr.HandleProxySync(ctx, schemas.SyncRequest{
+		ProxyID:                "proxy-hdr-1",
+		CurrentRulesetVersion:  -1,
+		IgnoredResponseHeaders: []string{"Date", "x-request-id"},
+	})
+	if err != nil {
+		t.Fatalf("HandleProxySync 1: %v", err)
+	}
+	if len(sync1.IgnoredResponseHeaders) != 2 {
+		t.Fatalf("expected 2 proxy ignored headers echoed, got %v", sync1.IgnoredResponseHeaders)
+	}
+
+	// 2. Operator updates per-proxy ignored response headers.
+	updatedProxyHdrs := []string{"Date", "X-Trace-Id", "X-Request-Id"}
+	info, err := mgr.UpdateProxy(ctx, "proxy-hdr-1", schemas.UpdateProxyRequest{
+		IgnoredResponseHeaders: &updatedProxyHdrs,
+	})
+	if err != nil {
+		t.Fatalf("UpdateProxy: %v", err)
+	}
+	if len(info.IgnoredResponseHeaders) != 3 {
+		t.Fatalf("expected 3 proxy ignored headers, got %v", info.IgnoredResponseHeaders)
+	}
+
+	// 3. Create endpoint and configure per-endpoint ignored response headers.
+	ep := schemas.EndpointProfile{
+		ID:            "ep_hdr_1",
+		ServiceID:     "catalog-api",
+		Method:        "GET",
+		RouteTemplate: "/catalog/items/{id}",
+		TotalRequests: 50,
+		AuthSafety:    schemas.AuthSafetyPublic,
+		FirstSeen:     now.Add(-time.Minute),
+		LastSeen:      now,
+	}
+	if err := repo.UpsertEndpoint(ctx, ep); err != nil {
+		t.Fatalf("UpsertEndpoint: %v", err)
+	}
+
+	epHdrs := []string{"X-Correlation-Id", "Age"}
+	updatedEp, err := mgr.UpdateEndpoint(ctx, ep.ID, schemas.UpdateEndpointRequest{
+		IgnoredResponseHeaders: &epHdrs,
+	})
+	if err != nil {
+		t.Fatalf("UpdateEndpoint: %v", err)
+	}
+	if len(updatedEp.IgnoredResponseHeaders) != 2 {
+		t.Fatalf("expected 2 endpoint ignored headers, got %v", updatedEp.IgnoredResponseHeaders)
+	}
+
+	// Subsequent analyzer UpsertEndpoint must preserve operator-configured IgnoredResponseHeaders.
+	ep.TotalRequests = 100
+	if err := repo.UpsertEndpoint(ctx, ep); err != nil {
+		t.Fatalf("UpsertEndpoint preserve: %v", err)
+	}
+	reloaded, err := repo.GetEndpoint(ctx, ep.ID)
+	if err != nil {
+		t.Fatalf("GetEndpoint: %v", err)
+	}
+	if len(reloaded.IgnoredResponseHeaders) != 2 {
+		t.Fatalf("expected IgnoredResponseHeaders preserved across upsert, got %v", reloaded.IgnoredResponseHeaders)
+	}
+
+	// 4. Sync returns both per-proxy ignored headers and per-endpoint policies.
+	sync2, err := mgr.HandleProxySync(ctx, schemas.SyncRequest{
+		ProxyID:               "proxy-hdr-1",
+		CurrentRulesetVersion: sync1.RulesetVersion,
+	})
+	if err != nil {
+		t.Fatalf("HandleProxySync 2: %v", err)
+	}
+	if !sync2.Changed {
+		t.Fatalf("expected ruleset Changed=true after UpdateEndpoint ignored headers")
+	}
+	if len(sync2.IgnoredResponseHeaders) != 3 {
+		t.Fatalf("expected 3 proxy ignored headers in SyncResponse, got %v", sync2.IgnoredResponseHeaders)
+	}
+	if len(sync2.EndpointPolicies) != 1 || len(sync2.EndpointPolicies[0].IgnoredResponseHeaders) != 2 {
+		t.Fatalf("expected 1 endpoint policy with 2 ignored headers, got %+v", sync2.EndpointPolicies)
+	}
+}

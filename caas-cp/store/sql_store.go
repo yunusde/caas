@@ -171,6 +171,7 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			cache_key_headers_json TEXT NOT NULL DEFAULT '[]',
 			include_request_body BOOLEAN NOT NULL DEFAULT TRUE,
 			cache_key_body_fields_json TEXT NOT NULL DEFAULT '[]',
+			ignored_response_headers_json TEXT NOT NULL DEFAULT '[]',
 			ttl_seconds INTEGER NOT NULL,
 			enable_background_refresh BOOLEAN NOT NULL DEFAULT FALSE,
 			refresh_interval_seconds INTEGER NOT NULL DEFAULT 0,
@@ -229,6 +230,8 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			last_seen TEXT NOT NULL,
 			sample_paths_json TEXT NOT NULL DEFAULT '[]',
 			detected_vary_headers_json TEXT NOT NULL DEFAULT '[]',
+			ignored_response_headers_json TEXT NOT NULL DEFAULT '[]',
+			suggested_ignored_response_headers_json TEXT NOT NULL DEFAULT '[]',
 			has_request_body BOOLEAN NOT NULL DEFAULT FALSE,
 			proxy_ids_json TEXT NOT NULL DEFAULT '[]',
 			block_reason TEXT NOT NULL DEFAULT '',
@@ -245,6 +248,7 @@ func (s *SQLStore) Init(ctx context.Context) error {
 			cache_key_headers_json TEXT NOT NULL DEFAULT '[]',
 			include_request_body BOOLEAN NOT NULL DEFAULT TRUE,
 			cache_key_body_fields_json TEXT NOT NULL DEFAULT '[]',
+			ignored_response_headers_json TEXT NOT NULL DEFAULT '[]',
 			suggested_ttl_seconds INTEGER NOT NULL,
 			enable_background_refresh BOOLEAN NOT NULL DEFAULT FALSE,
 			refresh_interval_seconds INTEGER NOT NULL DEFAULT 0,
@@ -350,6 +354,7 @@ func (s *SQLStore) migrateRuleColumns(ctx context.Context) error {
 	}{
 		{"include_request_body", "BOOLEAN NOT NULL DEFAULT TRUE"},
 		{"cache_key_body_fields_json", "TEXT NOT NULL DEFAULT '[]'"},
+		{"ignored_response_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 	}
 	for _, m := range migrations {
 		var stmt string
@@ -377,6 +382,8 @@ func (s *SQLStore) migrateEndpointColumns(ctx context.Context) error {
 		{"proxy_overhead_p50_ms", "DOUBLE PRECISION NOT NULL DEFAULT 0"},
 		{"proxy_overhead_p95_ms", "DOUBLE PRECISION NOT NULL DEFAULT 0"},
 		{"detected_vary_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
+		{"ignored_response_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
+		{"suggested_ignored_response_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"has_request_body", "BOOLEAN NOT NULL DEFAULT FALSE"},
 		{"proxy_ids_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"hidden", "BOOLEAN NOT NULL DEFAULT FALSE"},
@@ -407,6 +414,7 @@ func (s *SQLStore) migrateSuggestionColumns(ctx context.Context) error {
 		{"cache_key_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 		{"include_request_body", "BOOLEAN NOT NULL DEFAULT TRUE"},
 		{"cache_key_body_fields_json", "TEXT NOT NULL DEFAULT '[]'"},
+		{"ignored_response_headers_json", "TEXT NOT NULL DEFAULT '[]'"},
 	}
 	for _, m := range migrations {
 		var stmt string
@@ -550,6 +558,10 @@ func (s *SQLStore) CreateRule(ctx context.Context, rule schemas.CacheRule) (int6
 	if err != nil {
 		return 0, err
 	}
+	ignoredRespHeadersJSON, err := json.Marshal(nonNilStrings(rule.IgnoredResponseHeaders))
+	if err != nil {
+		return 0, err
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -561,14 +573,16 @@ func (s *SQLStore) CreateRule(ctx context.Context, rule schemas.CacheRule) (int6
 		INSERT INTO rules (
 			rule_id, version, service_id, method, path_pattern, route_template,
 			cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+			ignored_response_headers_json,
 			ttl_seconds, enable_background_refresh,
 			refresh_interval_seconds, stale_if_error_seconds, canary_sample_rate,
 			max_drift_rate, phase, purge_epoch, status_reason, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	_, err = tx.ExecContext(ctx, q,
 		rule.RuleID, rule.Version, rule.ServiceID, rule.Method, rule.PathPattern, rule.RouteTemplate,
 		string(headersJSON), rule.ShouldIncludeRequestBody(), string(bodyFieldsJSON),
+		string(ignoredRespHeadersJSON),
 		rule.TTLSeconds, rule.EnableBackgroundRefresh,
 		rule.RefreshIntervalSeconds, rule.StaleIfErrorSeconds, rule.CanarySampleRate,
 		rule.MaxDriftRate, rule.Phase, rule.PurgeEpoch, rule.StatusReason,
@@ -600,6 +614,10 @@ func (s *SQLStore) UpdateRule(ctx context.Context, rule schemas.CacheRule) (int6
 	if err != nil {
 		return 0, err
 	}
+	ignoredRespHeadersJSON, err := json.Marshal(nonNilStrings(rule.IgnoredResponseHeaders))
+	if err != nil {
+		return 0, err
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -617,6 +635,7 @@ func (s *SQLStore) UpdateRule(ctx context.Context, rule schemas.CacheRule) (int6
 			cache_key_headers_json = ?,
 			include_request_body = ?,
 			cache_key_body_fields_json = ?,
+			ignored_response_headers_json = ?,
 			ttl_seconds = ?,
 			enable_background_refresh = ?,
 			refresh_interval_seconds = ?,
@@ -632,6 +651,7 @@ func (s *SQLStore) UpdateRule(ctx context.Context, rule schemas.CacheRule) (int6
 	res, err := tx.ExecContext(ctx, q,
 		rule.Version, rule.ServiceID, rule.Method, rule.PathPattern, rule.RouteTemplate,
 		string(headersJSON), rule.ShouldIncludeRequestBody(), string(bodyFieldsJSON),
+		string(ignoredRespHeadersJSON),
 		rule.TTLSeconds, rule.EnableBackgroundRefresh,
 		rule.RefreshIntervalSeconds, rule.StaleIfErrorSeconds, rule.CanarySampleRate,
 		rule.MaxDriftRate, rule.Phase, rule.PurgeEpoch, rule.StatusReason,
@@ -742,6 +762,7 @@ func (s *SQLStore) GetRule(ctx context.Context, ruleID string) (*schemas.CacheRu
 	q := s.rebind(`
 		SELECT rule_id, version, service_id, method, path_pattern, route_template,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       ttl_seconds, enable_background_refresh,
 		       refresh_interval_seconds, stale_if_error_seconds, canary_sample_rate,
 		       max_drift_rate, phase, purge_epoch, status_reason, created_at, updated_at
@@ -764,6 +785,7 @@ func (s *SQLStore) GetRuleByEndpoint(ctx context.Context, serviceID, method, rou
 	q := s.rebind(`
 		SELECT rule_id, version, service_id, method, path_pattern, route_template,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       ttl_seconds, enable_background_refresh,
 		       refresh_interval_seconds, stale_if_error_seconds, canary_sample_rate,
 		       max_drift_rate, phase, purge_epoch, status_reason, created_at, updated_at
@@ -798,6 +820,7 @@ func (s *SQLStore) ListRules(ctx context.Context, phase, serviceID string) ([]sc
 	q := `
 		SELECT rule_id, version, service_id, method, path_pattern, route_template,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       ttl_seconds, enable_background_refresh,
 		       refresh_interval_seconds, stale_if_error_seconds, canary_sample_rate,
 		       max_drift_rate, phase, purge_epoch, status_reason, created_at, updated_at
@@ -831,11 +854,11 @@ type rowScanner interface {
 
 func scanRule(sc rowScanner) (schemas.CacheRule, error) {
 	var r schemas.CacheRule
-	var headersJSON, bodyFieldsJSON, createdAt, updatedAt string
+	var headersJSON, bodyFieldsJSON, ignoredRespHeadersJSON, createdAt, updatedAt string
 	var includeBody bool
 	err := sc.Scan(
 		&r.RuleID, &r.Version, &r.ServiceID, &r.Method, &r.PathPattern, &r.RouteTemplate,
-		&headersJSON, &includeBody, &bodyFieldsJSON,
+		&headersJSON, &includeBody, &bodyFieldsJSON, &ignoredRespHeadersJSON,
 		&r.TTLSeconds, &r.EnableBackgroundRefresh,
 		&r.RefreshIntervalSeconds, &r.StaleIfErrorSeconds, &r.CanarySampleRate,
 		&r.MaxDriftRate, &r.Phase, &r.PurgeEpoch, &r.StatusReason,
@@ -850,6 +873,9 @@ func scanRule(sc rowScanner) (schemas.CacheRule, error) {
 	r.IncludeRequestBody = &includeBody
 	if bodyFieldsJSON != "" && bodyFieldsJSON != "[]" {
 		_ = json.Unmarshal([]byte(bodyFieldsJSON), &r.CacheKeyBodyFields)
+	}
+	if ignoredRespHeadersJSON != "" && ignoredRespHeadersJSON != "[]" {
+		_ = json.Unmarshal([]byte(ignoredRespHeadersJSON), &r.IgnoredResponseHeaders)
 	}
 	r.CreatedAt = parseTime(createdAt)
 	r.UpdatedAt = parseTime(updatedAt)
@@ -999,6 +1025,14 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 	if err != nil {
 		return err
 	}
+	ignoredRespHeadersJSON, err := json.Marshal(nonNilStrings(ep.IgnoredResponseHeaders))
+	if err != nil {
+		return err
+	}
+	suggestedIgnoredJSON, err := json.Marshal(nonNilStrings(ep.SuggestedIgnoredResponseHeaders))
+	if err != nil {
+		return err
+	}
 	proxyIDsJSON, err := json.Marshal(nonNilStrings(ep.ProxyIDs))
 	if err != nil {
 		return err
@@ -1011,8 +1045,9 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 			latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 			error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-			detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			detected_vary_headers_json, ignored_response_headers_json, suggested_ignored_response_headers_json,
+			has_request_body, proxy_ids_json, block_reason
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			total_requests = excluded.total_requests,
 			distinct_keys = excluded.distinct_keys,
@@ -1035,6 +1070,7 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 			last_seen = excluded.last_seen,
 			sample_paths_json = excluded.sample_paths_json,
 			detected_vary_headers_json = excluded.detected_vary_headers_json,
+			suggested_ignored_response_headers_json = excluded.suggested_ignored_response_headers_json,
 			has_request_body = excluded.has_request_body,
 			proxy_ids_json = excluded.proxy_ids_json,
 			block_reason = excluded.block_reason
@@ -1046,7 +1082,8 @@ func (s *SQLStore) UpsertEndpoint(ctx context.Context, ep schemas.EndpointProfil
 		ep.LatencyP50MS, ep.LatencyP95MS, ep.ProxyOverheadP50MS, ep.ProxyOverheadP95MS,
 		ep.RequestsPerMinute, ep.CacheableStatusRatio,
 		ep.ErrorRate, ep.AvgResponseBytes, formatTime(ep.FirstSeen), formatTime(ep.LastSeen),
-		string(samplePathsJSON), string(varyHeadersJSON), ep.HasRequestBody, string(proxyIDsJSON), ep.BlockReason,
+		string(samplePathsJSON), string(varyHeadersJSON), string(ignoredRespHeadersJSON), string(suggestedIgnoredJSON),
+		ep.HasRequestBody, string(proxyIDsJSON), ep.BlockReason,
 	)
 	return err
 }
@@ -1061,7 +1098,8 @@ func (s *SQLStore) GetEndpoint(ctx context.Context, id string) (*schemas.Endpoin
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
+		       detected_vary_headers_json, ignored_response_headers_json, suggested_ignored_response_headers_json,
+		       has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints WHERE id = ?
 	`)
 	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
@@ -1095,7 +1133,8 @@ func (s *SQLStore) ListEndpoints(ctx context.Context, serviceID, authSafety stri
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
+		       detected_vary_headers_json, ignored_response_headers_json, suggested_ignored_response_headers_json,
+		       has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints
 	`
 	if len(conds) > 0 {
@@ -1139,7 +1178,45 @@ func (s *SQLStore) SetEndpointHidden(ctx context.Context, id string, hidden bool
 		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
 		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
 		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
-		       detected_vary_headers_json, has_request_body, proxy_ids_json, block_reason, hidden
+		       detected_vary_headers_json, ignored_response_headers_json, suggested_ignored_response_headers_json,
+		       has_request_body, proxy_ids_json, block_reason, hidden
+		FROM endpoints WHERE id = ?
+	`)
+	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ep, nil
+}
+
+func (s *SQLStore) SetEndpointIgnoredResponseHeaders(ctx context.Context, id string, headers []string) (*schemas.EndpointProfile, error) {
+	unlock := s.lockIfSQLite()
+	defer unlock()
+
+	raw, err := json.Marshal(nonNilStrings(headers))
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.db.ExecContext(ctx, s.rebind(`UPDATE endpoints SET ignored_response_headers_json = ? WHERE id = ?`), string(raw), id)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, ErrNotFound
+	}
+
+	q := s.rebind(`
+		SELECT id, service_id, method, route_template, total_requests, distinct_keys,
+		       distinct_auth_identities, auth_safety, auth_safety_note, hash_changes_observed,
+		       stability_p10_seconds, stability_p50_seconds, stability_p90_seconds,
+		       latency_p50_ms, latency_p95_ms, proxy_overhead_p50_ms, proxy_overhead_p95_ms, requests_per_minute, cacheable_status_ratio,
+		       error_rate, avg_response_bytes, first_seen, last_seen, sample_paths_json,
+		       detected_vary_headers_json, ignored_response_headers_json, suggested_ignored_response_headers_json,
+		       has_request_body, proxy_ids_json, block_reason, hidden
 		FROM endpoints WHERE id = ?
 	`)
 	ep, err := scanEndpoint(s.db.QueryRowContext(ctx, q, id))
@@ -1154,7 +1231,7 @@ func (s *SQLStore) SetEndpointHidden(ctx context.Context, id string, hidden bool
 
 func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 	var ep schemas.EndpointProfile
-	var firstSeen, lastSeen, samplePathsJSON, varyHeadersJSON, proxyIDsJSON string
+	var firstSeen, lastSeen, samplePathsJSON, varyHeadersJSON, ignoredRespHeadersJSON, suggestedIgnoredJSON, proxyIDsJSON string
 	err := sc.Scan(
 		&ep.ID, &ep.ServiceID, &ep.Method, &ep.RouteTemplate, &ep.TotalRequests, &ep.DistinctKeys,
 		&ep.DistinctAuthIdentities, &ep.AuthSafety, &ep.AuthSafetyNote, &ep.HashChangesObserved,
@@ -1162,7 +1239,8 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 		&ep.LatencyP50MS, &ep.LatencyP95MS, &ep.ProxyOverheadP50MS, &ep.ProxyOverheadP95MS,
 		&ep.RequestsPerMinute, &ep.CacheableStatusRatio,
 		&ep.ErrorRate, &ep.AvgResponseBytes, &firstSeen, &lastSeen, &samplePathsJSON,
-		&varyHeadersJSON, &ep.HasRequestBody, &proxyIDsJSON, &ep.BlockReason, &ep.Hidden,
+		&varyHeadersJSON, &ignoredRespHeadersJSON, &suggestedIgnoredJSON,
+		&ep.HasRequestBody, &proxyIDsJSON, &ep.BlockReason, &ep.Hidden,
 	)
 	if err != nil {
 		return ep, err
@@ -1174,6 +1252,12 @@ func scanEndpoint(sc rowScanner) (schemas.EndpointProfile, error) {
 	}
 	if varyHeadersJSON != "" && varyHeadersJSON != "[]" {
 		_ = json.Unmarshal([]byte(varyHeadersJSON), &ep.DetectedVaryHeaders)
+	}
+	if ignoredRespHeadersJSON != "" && ignoredRespHeadersJSON != "[]" {
+		_ = json.Unmarshal([]byte(ignoredRespHeadersJSON), &ep.IgnoredResponseHeaders)
+	}
+	if suggestedIgnoredJSON != "" && suggestedIgnoredJSON != "[]" {
+		_ = json.Unmarshal([]byte(suggestedIgnoredJSON), &ep.SuggestedIgnoredResponseHeaders)
 	}
 	if proxyIDsJSON != "" && proxyIDsJSON != "[]" {
 		_ = json.Unmarshal([]byte(proxyIDsJSON), &ep.ProxyIDs)
@@ -1203,6 +1287,10 @@ func (s *SQLStore) UpsertSuggestion(ctx context.Context, sug schemas.Suggestion)
 	if err != nil {
 		return err
 	}
+	ignoredRespHeadersJSON, err := json.Marshal(nonNilStrings(sug.IgnoredResponseHeaders))
+	if err != nil {
+		return err
+	}
 	includeBody := sug.IncludeRequestBody == nil || *sug.IncludeRequestBody
 
 	// Preserve existing operator status, rule_id, advice, and created_at when analyzer refreshes stats.
@@ -1210,16 +1298,18 @@ func (s *SQLStore) UpsertSuggestion(ctx context.Context, sug schemas.Suggestion)
 		INSERT INTO suggestions (
 			id, endpoint_id, service_id, method, route_template, path_pattern,
 			cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+			ignored_response_headers_json,
 			suggested_ttl_seconds, enable_background_refresh, refresh_interval_seconds,
 			simulated_hit_rate, simulated_staleness_rate, estimated_load_reduction_pct,
 			estimated_latency_saved_ms, confidence_score, auth_safety, auth_safety_note,
 			rationale, status, rule_id, advice_json, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			path_pattern = excluded.path_pattern,
 			cache_key_headers_json = excluded.cache_key_headers_json,
 			include_request_body = excluded.include_request_body,
 			cache_key_body_fields_json = excluded.cache_key_body_fields_json,
+			ignored_response_headers_json = excluded.ignored_response_headers_json,
 			suggested_ttl_seconds = excluded.suggested_ttl_seconds,
 			enable_background_refresh = excluded.enable_background_refresh,
 			refresh_interval_seconds = excluded.refresh_interval_seconds,
@@ -1235,7 +1325,7 @@ func (s *SQLStore) UpsertSuggestion(ctx context.Context, sug schemas.Suggestion)
 	`)
 	_, err = s.db.ExecContext(ctx, q,
 		sug.ID, sug.EndpointID, sug.ServiceID, sug.Method, sug.RouteTemplate, sug.PathPattern,
-		string(headersJSON), includeBody, string(bodyFieldsJSON),
+		string(headersJSON), includeBody, string(bodyFieldsJSON), string(ignoredRespHeadersJSON),
 		sug.SuggestedTTLSeconds, sug.EnableBackgroundRefresh, sug.RefreshIntervalSeconds,
 		sug.SimulatedHitRate, sug.SimulatedStalenessRate, sug.EstimatedLoadReductionPct,
 		sug.EstimatedLatencySavedMS, sug.ConfidenceScore, sug.AuthSafety, sug.AuthSafetyNote,
@@ -1252,6 +1342,7 @@ func (s *SQLStore) GetSuggestion(ctx context.Context, id string) (*schemas.Sugge
 	q := s.rebind(`
 		SELECT id, endpoint_id, service_id, method, route_template, path_pattern,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       suggested_ttl_seconds, enable_background_refresh, refresh_interval_seconds,
 		       simulated_hit_rate, simulated_staleness_rate, estimated_load_reduction_pct,
 		       estimated_latency_saved_ms, confidence_score, auth_safety, auth_safety_note,
@@ -1275,6 +1366,7 @@ func (s *SQLStore) GetSuggestionByEndpoint(ctx context.Context, endpointID strin
 	q := s.rebind(`
 		SELECT id, endpoint_id, service_id, method, route_template, path_pattern,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       suggested_ttl_seconds, enable_background_refresh, refresh_interval_seconds,
 		       simulated_hit_rate, simulated_staleness_rate, estimated_load_reduction_pct,
 		       estimated_latency_saved_ms, confidence_score, auth_safety, auth_safety_note,
@@ -1309,6 +1401,7 @@ func (s *SQLStore) ListSuggestions(ctx context.Context, status, serviceID string
 	q := `
 		SELECT id, endpoint_id, service_id, method, route_template, path_pattern,
 		       cache_key_headers_json, include_request_body, cache_key_body_fields_json,
+		       ignored_response_headers_json,
 		       suggested_ttl_seconds, enable_background_refresh, refresh_interval_seconds,
 		       simulated_hit_rate, simulated_staleness_rate, estimated_load_reduction_pct,
 		       estimated_latency_saved_ms, confidence_score, auth_safety, auth_safety_note,
@@ -1376,11 +1469,11 @@ func (s *SQLStore) UpdateSuggestionAdvice(ctx context.Context, id string, advice
 
 func scanSuggestion(sc rowScanner) (schemas.Suggestion, error) {
 	var sug schemas.Suggestion
-	var headersJSON, bodyFieldsJSON, adviceJSON, createdAt, updatedAt string
+	var headersJSON, bodyFieldsJSON, ignoredRespHeadersJSON, adviceJSON, createdAt, updatedAt string
 	var includeBody bool
 	err := sc.Scan(
 		&sug.ID, &sug.EndpointID, &sug.ServiceID, &sug.Method, &sug.RouteTemplate, &sug.PathPattern,
-		&headersJSON, &includeBody, &bodyFieldsJSON,
+		&headersJSON, &includeBody, &bodyFieldsJSON, &ignoredRespHeadersJSON,
 		&sug.SuggestedTTLSeconds, &sug.EnableBackgroundRefresh, &sug.RefreshIntervalSeconds,
 		&sug.SimulatedHitRate, &sug.SimulatedStalenessRate, &sug.EstimatedLoadReductionPct,
 		&sug.EstimatedLatencySavedMS, &sug.ConfidenceScore, &sug.AuthSafety, &sug.AuthSafetyNote,
@@ -1395,6 +1488,9 @@ func scanSuggestion(sc rowScanner) (schemas.Suggestion, error) {
 	sug.IncludeRequestBody = &includeBody
 	if bodyFieldsJSON != "" && bodyFieldsJSON != "[]" {
 		_ = json.Unmarshal([]byte(bodyFieldsJSON), &sug.CacheKeyBodyFields)
+	}
+	if ignoredRespHeadersJSON != "" && ignoredRespHeadersJSON != "[]" {
+		_ = json.Unmarshal([]byte(ignoredRespHeadersJSON), &sug.IgnoredResponseHeaders)
 	}
 	if adviceJSON != "" {
 		var adv schemas.Advice

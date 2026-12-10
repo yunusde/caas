@@ -32,11 +32,17 @@ type compiledRule struct {
 	rule schemas.CacheRule
 }
 
-// RuleSnapshot is an immutable, precompiled set of exclusions and cache rules.
+type compiledEndpointPolicy struct {
+	pat    compiledPattern
+	policy schemas.EndpointHeaderPolicy
+}
+
+// RuleSnapshot is an immutable, precompiled set of exclusions, cache rules, and endpoint header policies.
 type RuleSnapshot struct {
-	exclusions   []compiledPattern
-	staticRules  []compiledRule
-	dynamicRules []compiledRule
+	exclusions       []compiledPattern
+	staticRules      []compiledRule
+	dynamicRules     []compiledRule
+	endpointPolicies []compiledEndpointPolicy
 }
 
 // MatchResult describes the outcome of matching an incoming request.
@@ -48,10 +54,11 @@ type MatchResult struct {
 
 // Matcher performs lock-free concurrent matching via atomic snapshot swaps.
 type Matcher struct {
-	exclusions   []schemas.ExclusionRule
-	staticRules  []schemas.CacheRule
-	dynamicRules []schemas.CacheRule
-	snapshot     atomic.Pointer[RuleSnapshot]
+	exclusions       []schemas.ExclusionRule
+	staticRules      []schemas.CacheRule
+	dynamicRules     []schemas.CacheRule
+	endpointPolicies []schemas.EndpointHeaderPolicy
+	snapshot         atomic.Pointer[RuleSnapshot]
 }
 
 // NewMatcher initializes a Matcher with exclusions and optional static rules.
@@ -83,6 +90,27 @@ func ValidatePattern(pattern string) error {
 func (m *Matcher) UpdateDynamicRules(dynamic []schemas.CacheRule) error {
 	m.dynamicRules = append([]schemas.CacheRule(nil), dynamic...)
 	return m.rebuild()
+}
+
+// UpdateEndpointPolicies atomically swaps per-endpoint header policies while preserving rules.
+func (m *Matcher) UpdateEndpointPolicies(policies []schemas.EndpointHeaderPolicy) error {
+	m.endpointPolicies = append([]schemas.EndpointHeaderPolicy(nil), policies...)
+	return m.rebuild()
+}
+
+// MatchEndpointIgnoredHeaders returns the configured ignored response headers for the best-matching endpoint policy.
+func (m *Matcher) MatchEndpointIgnoredHeaders(serviceID, method, path string) []string {
+	snap := m.snapshot.Load()
+	if snap == nil || len(snap.endpointPolicies) == 0 {
+		return nil
+	}
+	upperMethod := strings.ToUpper(method)
+	for _, item := range snap.endpointPolicies {
+		if item.pat.matches(serviceID, upperMethod, path) {
+			return append([]string(nil), item.policy.IgnoredResponseHeaders...)
+		}
+	}
+	return nil
 }
 
 // Rules returns a copy of all active (static + dynamic) rules in the current snapshot.
@@ -129,9 +157,10 @@ func (m *Matcher) Match(serviceID, method, path string) MatchResult {
 
 func (m *Matcher) rebuild() error {
 	snap := &RuleSnapshot{
-		exclusions:   make([]compiledPattern, 0, len(m.exclusions)),
-		staticRules:  make([]compiledRule, 0, len(m.staticRules)),
-		dynamicRules: make([]compiledRule, 0, len(m.dynamicRules)),
+		exclusions:       make([]compiledPattern, 0, len(m.exclusions)),
+		staticRules:      make([]compiledRule, 0, len(m.staticRules)),
+		dynamicRules:     make([]compiledRule, 0, len(m.dynamicRules)),
+		endpointPolicies: make([]compiledEndpointPolicy, 0, len(m.endpointPolicies)),
 	}
 
 	for _, ex := range m.exclusions {
@@ -164,8 +193,20 @@ func (m *Matcher) rebuild() error {
 		snap.dynamicRules = append(snap.dynamicRules, compiledRule{pat: cp, rule: r})
 	}
 
+	for _, p := range m.endpointPolicies {
+		if len(p.IgnoredResponseHeaders) == 0 {
+			continue
+		}
+		cp, err := compilePattern(p.ServiceID, p.Method, p.PathPattern)
+		if err != nil {
+			continue
+		}
+		snap.endpointPolicies = append(snap.endpointPolicies, compiledEndpointPolicy{pat: cp, policy: p})
+	}
+
 	sortCompiledRules(snap.staticRules)
 	sortCompiledRules(snap.dynamicRules)
+	sortCompiledEndpointPolicies(snap.endpointPolicies)
 	m.snapshot.Store(snap)
 	return nil
 }
@@ -220,6 +261,18 @@ func (p compiledPattern) matches(serviceID, upperMethod, path string) bool {
 }
 
 func sortCompiledRules(list []compiledRule) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].pat.kind != list[j].pat.kind {
+			return list[i].pat.kind < list[j].pat.kind
+		}
+		if list[i].pat.kind == patternWildcard {
+			return len(list[i].pat.prefix) > len(list[j].pat.prefix)
+		}
+		return false
+	})
+}
+
+func sortCompiledEndpointPolicies(list []compiledEndpointPolicy) {
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].pat.kind != list[j].pat.kind {
 			return list[i].pat.kind < list[j].pat.kind

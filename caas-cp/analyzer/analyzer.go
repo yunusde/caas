@@ -95,6 +95,21 @@ type headerVarianceTracker struct {
 	diffValTotal    int64
 }
 
+type lastBodyHeaders struct {
+	bodyHash string
+	headers  map[string]string
+}
+
+type respHeaderStat struct {
+	canonicalName       string
+	observations        int64
+	lastValue           string
+	overallChanges      int64
+	sameBodyComparisons int64
+	sameBodyChanges     int64
+	distinctValues      map[string]struct{}
+}
+
 type endpointState struct {
 	id            string
 	serviceID     string
@@ -139,6 +154,13 @@ type endpointState struct {
 	bodyRespFields         map[string]map[string]string // responseHash -> fieldPath -> firstSeenVal
 	nonEffectiveBodyFields map[string]int               // fieldPath -> count of same-response diffs
 	detectedBodyFields     []string
+
+	// Volatile response header detection (headers changing across identical response bodies)
+	lastRespByConcreteKey   map[string]lastBodyHeaders // concreteKey -> last (bodyHash, headers)
+	respHeaderCanonicalName map[string]string          // lowerHeader -> canonical name
+	respHeaderStats         map[string]*respHeaderStat // lowerHeader -> aggregated stats
+	volatileRespHeaders     map[string]int             // lowerHeader -> diff count on same body
+	suggestedIgnoredRespHdr []string
 
 	// Auto-shadow dedup
 	autoShadowTriggered bool
@@ -314,11 +336,12 @@ func (a *Analyzer) StabilitySamples(endpointID string) []schemas.StabilitySample
 
 // EndpointDiagnostics bundles deep live telemetry for an endpoint detail view.
 type EndpointDiagnostics struct {
-	StatusCodeCounts map[string]int64
-	AuthDiagnostics  *schemas.AuthDiagnostics
-	TTLSimulations   []schemas.TTLSimulationPoint
-	ConcreteKeys     []schemas.ConcreteKeySummary
-	RecentEvents     []schemas.ObservedEventSample
+	StatusCodeCounts        map[string]int64
+	AuthDiagnostics         *schemas.AuthDiagnostics
+	TTLSimulations          []schemas.TTLSimulationPoint
+	ConcreteKeys            []schemas.ConcreteKeySummary
+	RecentEvents            []schemas.ObservedEventSample
+	ObservedResponseHeaders []schemas.ObservedResponseHeader
 }
 
 // DetailDiagnostics returns rich per-endpoint diagnostics (status distribution, auth proof,
@@ -416,12 +439,98 @@ func (a *Analyzer) DetailDiagnostics(endpointID string) EndpointDiagnostics {
 	}
 
 	return EndpointDiagnostics{
-		StatusCodeCounts: statusMap,
-		AuthDiagnostics:  authDiag,
-		TTLSimulations:   ttlSims,
-		ConcreteKeys:     keysList,
-		RecentEvents:     recent,
+		StatusCodeCounts:        statusMap,
+		AuthDiagnostics:         authDiag,
+		TTLSimulations:          ttlSims,
+		ConcreteKeys:            keysList,
+		RecentEvents:            recent,
+		ObservedResponseHeaders: buildObservedResponseHeadersLocked(ep),
 	}
+}
+
+// ObservedResponseHeadersForProxy aggregates upstream response header change statistics
+// across all endpoints observed through the given proxyID.
+func (a *Analyzer) ObservedResponseHeadersForProxy(proxyID string) []schemas.ObservedResponseHeader {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return nil
+	}
+
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+
+	type agg struct {
+		name                string
+		observations        int64
+		overallChanges      int64
+		sameBodyComparisons int64
+		sameBodyChanges     int64
+		distinctValues      map[string]struct{}
+		sampleValue         string
+		suggested           bool
+	}
+
+	merged := make(map[string]*agg)
+	for _, ep := range a.endpoints {
+		if _, ok := ep.proxyIDsSet[proxyID]; !ok {
+			continue
+		}
+		for lower, st := range ep.respHeaderStats {
+			entry, exists := merged[lower]
+			if !exists {
+				entry = &agg{
+					name:           st.canonicalName,
+					distinctValues: make(map[string]struct{}),
+					sampleValue:    st.lastValue,
+				}
+				merged[lower] = entry
+			}
+			entry.observations += st.observations
+			entry.overallChanges += st.overallChanges
+			entry.sameBodyComparisons += st.sameBodyComparisons
+			entry.sameBodyChanges += st.sameBodyChanges
+			if st.lastValue != "" {
+				entry.sampleValue = st.lastValue
+			}
+			if ep.volatileRespHeaders[lower] >= 1 {
+				entry.suggested = true
+			}
+			for val := range st.distinctValues {
+				if len(entry.distinctValues) < 64 {
+					entry.distinctValues[val] = struct{}{}
+				}
+			}
+		}
+	}
+
+	if len(merged) == 0 {
+		return nil
+	}
+
+	out := make([]schemas.ObservedResponseHeader, 0, len(merged))
+	for _, entry := range merged {
+		var overallRate float64
+		if entry.observations > 1 {
+			overallRate = round4(float64(entry.overallChanges) / float64(entry.observations-1))
+		}
+		changeRate := overallRate
+		if entry.sameBodyComparisons > 0 {
+			changeRate = round4(float64(entry.sameBodyChanges) / float64(entry.sameBodyComparisons))
+		}
+		out = append(out, schemas.ObservedResponseHeader{
+			Name:                entry.name,
+			Observations:        entry.observations,
+			DistinctValues:      len(entry.distinctValues),
+			SameBodyComparisons: entry.sameBodyComparisons,
+			SameBodyChanges:     entry.sameBodyChanges,
+			ChangeRate:          changeRate,
+			OverallChangeRate:   overallRate,
+			SampleValue:         truncateHeaderSample(entry.sampleValue),
+			SuggestedIgnore:     entry.suggested,
+		})
+	}
+	sortObservedResponseHeaders(out)
+	return out
 }
 
 func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
@@ -461,9 +570,13 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 			distinctAuth:           make(map[string]struct{}),
 			explicitVaryHeaders:    make(map[string]string),
 			headerStats:            make(map[string]*headerVarianceTracker),
-			allBodyFields:          make(map[string]struct{}),
-			bodyRespFields:         make(map[string]map[string]string),
-			nonEffectiveBodyFields: make(map[string]int),
+			allBodyFields:           make(map[string]struct{}),
+			bodyRespFields:          make(map[string]map[string]string),
+			nonEffectiveBodyFields:  make(map[string]int),
+			lastRespByConcreteKey:   make(map[string]lastBodyHeaders),
+			respHeaderCanonicalName: make(map[string]string),
+			respHeaderStats:         make(map[string]*respHeaderStat),
+			volatileRespHeaders:     make(map[string]int),
 		}
 		a.endpoints[epID] = ep
 	}
@@ -551,6 +664,9 @@ func (a *Analyzer) processEventLocked(ev schemas.TrafficEvent) string {
 	}
 
 	concreteKey := keys.GenerateConcreteKeyWithContext(method, path, ev.Query, bodyHash, candHeaders, ep.detectedVaryHeaders)
+
+	// Detect volatile response headers that vary even when the response body is identical.
+	ep.observeResponseHeaderVolatilityLocked(concreteKey, ev.ResponseBodyHash, ev.ResponseHeaders, ev.ResponseStatus)
 
 	// Per-concrete-key hash stability tracking.
 	hashChanged := ep.recordKeyObservationLocked(concreteKey, ev.ResponseHash, ev.ResponseStatus, ts, a.cfg.MaxConcreteKeys)
@@ -645,6 +761,8 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 	copy(samplePaths, ep.samplePaths)
 	detectedVary := make([]string, len(ep.detectedVaryHeaders))
 	copy(detectedVary, ep.detectedVaryHeaders)
+	suggestedIgnored := make([]string, len(ep.suggestedIgnoredRespHdr))
+	copy(suggestedIgnored, ep.suggestedIgnoredRespHdr)
 	proxyIDs := make([]string, 0, len(ep.proxyIDsSet))
 	for pid := range ep.proxyIDsSet {
 		proxyIDs = append(proxyIDs, pid)
@@ -675,9 +793,10 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		AvgResponseBytes:       avgBytes,
 		FirstSeen:              ep.firstSeen,
 		LastSeen:               ep.lastSeen,
-		SamplePaths:            samplePaths,
-		DetectedVaryHeaders:    detectedVary,
-		HasRequestBody:         ep.hasRequestBody,
+		SamplePaths:                     samplePaths,
+		DetectedVaryHeaders:             detectedVary,
+		SuggestedIgnoredResponseHeaders: suggestedIgnored,
+		HasRequestBody:                  ep.hasRequestBody,
 		ProxyIDs:               proxyIDs,
 		BlockReason:            authBlockReason,
 	}
@@ -785,6 +904,9 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 	if len(detectedVary) > 0 {
 		keyNotes = append(keyNotes, fmt.Sprintf("varies by headers [%s]", strings.Join(detectedVary, ", ")))
 	}
+	if len(suggestedIgnored) > 0 {
+		keyNotes = append(keyNotes, fmt.Sprintf("ignore volatile response headers [%s]", strings.Join(suggestedIgnored, ", ")))
+	}
 	keySuffix := ""
 	if len(keyNotes) > 0 {
 		keySuffix = " Cache key: " + strings.Join(keyNotes, "; ") + "."
@@ -813,6 +935,7 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 		CacheKeyHeaders:           detectedVary,
 		IncludeRequestBody:        &includeBody,
 		CacheKeyBodyFields:        detectedBodyFields,
+		IgnoredResponseHeaders:    suggestedIgnored,
 		SuggestedTTLSeconds:       suggestedTTL,
 		EnableBackgroundRefresh:   enableSWR,
 		RefreshIntervalSeconds:    refreshInterval,
@@ -836,6 +959,211 @@ func (a *Analyzer) buildProfileAndSuggestionLocked(ep *endpointState) (schemas.E
 	}
 
 	return profile, sug, triggerAutoShadow
+}
+
+// ResetEndpointStability clears historical hash-change and stability samples for an endpoint
+// after its ignored response headers change so stability is cleanly re-measured under the new hash.
+func (a *Analyzer) ResetEndpointStability(ctx context.Context, endpointID string) {
+	a.mu.Lock()
+	ep, ok := a.endpoints[endpointID]
+	if ok {
+		resetEndpointStabilityLocked(ep)
+	}
+	a.mu.Unlock()
+	if ok {
+		_ = a.evaluateAndPersist(ctx, endpointID)
+	}
+}
+
+// ResetProxyStability clears historical hash-change and stability samples for all endpoints
+// served by proxyID after proxy-level ignored response headers change.
+func (a *Analyzer) ResetProxyStability(ctx context.Context, proxyID string) {
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return
+	}
+	a.mu.Lock()
+	var affected []string
+	for epID, ep := range a.endpoints {
+		if _, ok := ep.proxyIDsSet[proxyID]; ok {
+			resetEndpointStabilityLocked(ep)
+			affected = append(affected, epID)
+		}
+	}
+	a.mu.Unlock()
+	for _, epID := range affected {
+		_ = a.evaluateAndPersist(ctx, epID)
+	}
+}
+
+func resetEndpointStabilityLocked(ep *endpointState) {
+	ep.hashChangesObserved = 0
+	ep.closedDurations = nil
+	ep.stabilityRing = nil
+	ep.eventRing = nil
+	ep.concreteKeys = make(map[string]*keyStabilityState)
+}
+
+func (ep *endpointState) observeResponseHeaderVolatilityLocked(
+	concreteKey string,
+	respBodyHash string,
+	respHeaders map[string]string,
+	status int,
+) {
+	if status < 200 || status >= 300 || len(respHeaders) == 0 {
+		return
+	}
+	if ep.lastRespByConcreteKey == nil {
+		ep.lastRespByConcreteKey = make(map[string]lastBodyHeaders)
+	}
+	if ep.respHeaderCanonicalName == nil {
+		ep.respHeaderCanonicalName = make(map[string]string)
+	}
+	if ep.respHeaderStats == nil {
+		ep.respHeaderStats = make(map[string]*respHeaderStat)
+	}
+	if ep.volatileRespHeaders == nil {
+		ep.volatileRespHeaders = make(map[string]int)
+	}
+
+	prevState, hasPrev := ep.lastRespByConcreteKey[concreteKey]
+	sameBody := hasPrev && respBodyHash != "" && prevState.bodyHash == respBodyHash
+	nextHeaders := make(map[string]string, len(respHeaders))
+
+	changed := false
+	for k, v := range respHeaders {
+		trimmed := strings.TrimSpace(k)
+		if trimmed == "" {
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		if isResponseHeaderSkippedForVolatility(lower) {
+			continue
+		}
+		if _, hasCanon := ep.respHeaderCanonicalName[lower]; !hasCanon {
+			ep.respHeaderCanonicalName[lower] = trimmed
+		}
+
+		st, exists := ep.respHeaderStats[lower]
+		if !exists {
+			if len(ep.respHeaderStats) >= maxTrackedHeaders {
+				continue
+			}
+			st = &respHeaderStat{
+				canonicalName:  ep.respHeaderCanonicalName[lower],
+				distinctValues: make(map[string]struct{}),
+			}
+			ep.respHeaderStats[lower] = st
+		}
+		if st.observations > 0 && st.lastValue != v {
+			st.overallChanges++
+		}
+		st.observations++
+		st.lastValue = v
+		if len(st.distinctValues) < 64 {
+			st.distinctValues[v] = struct{}{}
+		}
+		if len(nextHeaders) < maxTrackedHeaders {
+			nextHeaders[lower] = v
+		}
+
+		if sameBody {
+			if prevVal, seen := prevState.headers[lower]; seen {
+				st.sameBodyComparisons++
+				if prevVal != v {
+					st.sameBodyChanges++
+					ep.volatileRespHeaders[lower]++
+					changed = true
+				}
+			}
+		}
+	}
+
+	if respBodyHash != "" {
+		if hasPrev || len(ep.lastRespByConcreteKey) < 64 {
+			ep.lastRespByConcreteKey[concreteKey] = lastBodyHeaders{
+				bodyHash: respBodyHash,
+				headers:  nextHeaders,
+			}
+		}
+	}
+
+	if !changed {
+		return
+	}
+
+	candidates := make([]string, 0, len(ep.volatileRespHeaders))
+	for lower, count := range ep.volatileRespHeaders {
+		if count >= 1 {
+			if canon, ok := ep.respHeaderCanonicalName[lower]; ok && canon != "" {
+				candidates = append(candidates, canon)
+			} else {
+				candidates = append(candidates, lower)
+			}
+		}
+	}
+	ep.suggestedIgnoredRespHdr = keys.NormalizeHeaderList(candidates)
+}
+
+func buildObservedResponseHeadersLocked(ep *endpointState) []schemas.ObservedResponseHeader {
+	if len(ep.respHeaderStats) == 0 {
+		return nil
+	}
+	out := make([]schemas.ObservedResponseHeader, 0, len(ep.respHeaderStats))
+	for lower, st := range ep.respHeaderStats {
+		var overallRate float64
+		if st.observations > 1 {
+			overallRate = round4(float64(st.overallChanges) / float64(st.observations-1))
+		}
+		changeRate := overallRate
+		if st.sameBodyComparisons > 0 {
+			changeRate = round4(float64(st.sameBodyChanges) / float64(st.sameBodyComparisons))
+		}
+		out = append(out, schemas.ObservedResponseHeader{
+			Name:                st.canonicalName,
+			Observations:        st.observations,
+			DistinctValues:      len(st.distinctValues),
+			SameBodyComparisons: st.sameBodyComparisons,
+			SameBodyChanges:     st.sameBodyChanges,
+			ChangeRate:          changeRate,
+			OverallChangeRate:   overallRate,
+			SampleValue:         truncateHeaderSample(st.lastValue),
+			SuggestedIgnore:     ep.volatileRespHeaders[lower] >= 1,
+		})
+	}
+	sortObservedResponseHeaders(out)
+	return out
+}
+
+func sortObservedResponseHeaders(list []schemas.ObservedResponseHeader) {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].ChangeRate != list[j].ChangeRate {
+			return list[i].ChangeRate > list[j].ChangeRate
+		}
+		if list[i].SuggestedIgnore != list[j].SuggestedIgnore {
+			return list[i].SuggestedIgnore
+		}
+		return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
+	})
+}
+
+func truncateHeaderSample(val string) string {
+	const maxLen = 80
+	if len(val) <= maxLen {
+		return val
+	}
+	return val[:maxLen-1] + "…"
+}
+
+func isResponseHeaderSkippedForVolatility(lower string) bool {
+	switch lower {
+	case "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+		"te", "trailers", "transfer-encoding", "upgrade", "content-length",
+		"set-cookie", "authorization", "cookie", "x-api-key":
+		return true
+	default:
+		return false
+	}
 }
 
 // --- Statistical Helpers ---
